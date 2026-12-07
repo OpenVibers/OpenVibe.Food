@@ -145,7 +145,7 @@ as do saving a plan and replacing a pantry. Recipe suggestions are capped at 10 
 
 **OpenStreetMap** (food banks, stores) — [openstreetmap.org](https://www.openstreetmap.org/) © OpenStreetMap
 contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Read from
-[Nominatim](https://nominatim.org/) (a place name → coordinates) and the [Overpass API](https://overpass-api.de/)
+[Nominatim](https://nominatim.org/) (a place name → coordinates) and the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
 (the database). Both have published usage policies, and this service stays inside them:
 
 - it identifies itself with `FOOD_OSM_USER_AGENT` (`OpenVibeFood/0.1 (+https://openvibe.food)`), never a browser's;
