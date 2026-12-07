@@ -3,7 +3,7 @@
  * Food recalls (server/food/recalls.js, server/http/recall-pages.js):
  *   - a Sources item of openfda-food-enforcement becomes one row, as the report states it; anything else is held;
  *   - the pull follows the change feed from the cursor, a removed item is deleted, an older revision never wins;
- *   - /recalls lists, filters and pages them with openFDA's note; /recalls/:number shows one (noindex); the home shows
+ *   - /recalls lists, filters and pages them with openFDA's note; /recalls/:number shows one (indexed when it says what and why); the home shows
  *     the newest; the sitemap lists /recalls and no single recall.
  */
 const assert = require('assert');
@@ -97,25 +97,32 @@ function feed(items) {
             assert.strictEqual(odd.status, 200);
         });
 
-        await check('/recalls/:number shows the report in full and is noindex; an unknown number is a 404', async () => {
+        await check('/recalls/:number shows the report in full, is indexed and in the sitemap; an unknown number is a 404', async () => {
             const one = await t.get('/recalls/F-0003-2027');
             assert.strictEqual(one.status, 200);
             assert.ok(one.text.includes('Firm 3') && one.text.includes('Undeclared milk (3).') && one.text.includes('Class I'));
             assert.ok(one.text.includes('serious adverse health consequences or death'), 'the class is explained in the FDA\'s words');
-            assert.ok(/noindex/.test(one.text));
+            // Public domain, and what people search for: indexed. The sitemap lists exactly the recalls whose page says index.
+            assert.ok(!/noindex/.test(one.text), 'a recall that says what and why is indexed');
+            const listed = [...(await t.get('/sitemap.xml')).text.matchAll(/\/recalls\/([A-Z]-\d+-\d+)<\/loc>/g)].map((m) => m[1]).sort();
+            const every = (await t.ctx.s.db.many('SELECT recall_number FROM food_recalls')).map((r) => r.recall_number);
+            const open = [];
+            for (const n of every) if (!/noindex/.test((await t.get(`/recalls/${n}`)).text)) open.push(n);
+            assert.ok(listed.length > 0, 'some are listed');
+            assert.deepStrictEqual(listed, open.sort());
             assert.ok(one.text.includes('not for medical decisions'));
             assert.strictEqual((await t.get('/recalls/F-9999-2027')).status, 404);
             assert.strictEqual((await t.get('/recalls/..%2F..%2Fetc')).status, 404);
         });
 
-        await check('the home shows the newest recalls and the count; the sitemap lists /recalls only', async () => {
+        await check('the home shows the newest recalls and the count; the sitemap lists /recalls and the recalls', async () => {
             const home = await t.get('/');
             assert.ok(home.text.includes('id="h-recalls"'));
             assert.ok(home.text.includes('All 33 recalls'));
             assert.ok(home.text.includes('FDA food recalls, newest first'));
             const map = await t.get('/sitemap.xml');
             assert.ok(map.text.includes('https://openvibe.food/recalls</loc>'));
-            assert.ok(!map.text.includes('/recalls/F-'));
+            assert.ok(map.text.includes('/recalls/F-'));
             const llms = await t.get('/llms.txt');
             assert.ok(llms.text.includes('https://openvibe.food/recalls.md'));
         });

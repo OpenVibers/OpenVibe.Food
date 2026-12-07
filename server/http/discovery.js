@@ -129,6 +129,8 @@ function createDiscoveryRoutes(ctx) {
     r.get('/sitemap.xml', async (_req, res) => {
         const lastmod = siteUpdated();
         const urls = publicPages().map((e) => ({ loc: abs(e.path), ...(lastmod ? { lastmod } : {}), changefreq: e.changefreq, priority: e.priority }));
+        // Every recall that says what and why; its date is the day the FDA reported it.
+        if (ctx.recalls) for (const x of await ctx.recalls.indexed()) urls.push({ loc: abs(`/recalls/${x.recall_number}`), ...(x.reported_on ? { lastmod: String(x.reported_on).slice(0, 10) } : {}), changefreq: 'weekly', priority: 0.6 });
         // Library recipes a person checked (the others are noindex until then).
         if (ctx.library) for (const x of await ctx.library.reviewed()) urls.push({ loc: abs(`/recipes/library/${x.slug}`), lastmod: String(x.reviewed_at || x.created_at).slice(0, 10), changefreq: 'monthly', priority: 0.6 });
         res.type('application/xml').set('Cache-Control', TEXT).send(seo.sitemapXml(urls));
