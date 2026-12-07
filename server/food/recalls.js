@@ -111,6 +111,11 @@ function createRecalls({ config, s, fetchImpl = globalThis.fetch, log = console,
 
     const shape = (r) => (r ? { ...r, class_text: CLASS_TEXT[r.classification] || null } : null);
 
+    // A recall that names the product and says why: enough to be a page of its own in a search engine. One rule, twice.
+    const MIN_TEXT = 20;
+    const complete = (x) => Boolean(x && String(x.product || '').length >= MIN_TEXT && String(x.reason || '').length >= MIN_TEXT);
+    const indexed = () => s.db.many(`SELECT recall_number, reported_on FROM food_recalls WHERE length(product) >= $1 AND length(coalesce(reason, '')) >= $1 ORDER BY reported_on DESC NULLS LAST, recall_number LIMIT 20000`, [MIN_TEXT]);
+
     /** Filters shared by list() and count(): words (product, firm, reason), a class, a state. */
     function where({ q, classification, state } = {}) {
         const clauses = [];
@@ -144,6 +149,8 @@ function createRecalls({ config, s, fetchImpl = globalThis.fetch, log = console,
         /** The states the recalling firms are in, most recalls first (the filter's choices). */
         async states() { return s.db.many('SELECT state, count(*)::int AS n FROM food_recalls WHERE state IS NOT NULL GROUP BY state ORDER BY n DESC, state'); },
         /** Every recall number with its report date (the sitemap). */
+        /** Is this recall a page for search engines, and every one that is ({ recall_number, reported_on }). */
+        complete, indexed,
         async numbers() { return s.db.many('SELECT recall_number, reported_on FROM food_recalls ORDER BY reported_on DESC NULLS LAST, recall_number DESC LIMIT 5000'); },
         start() {
             if (!client || timer) return false;

@@ -5,11 +5,13 @@
  *   GET /recalls            every recall, newest report first (30 a page), by words, class and state
  *   GET /recalls/:number    one recall (F-0123-2027): the product, why, who, where it was sold, its status
  *
- * Every page carries openFDA's note (unvalidated, not for medical decisions, no endorsement). The list is indexed;
- * a single recall is noindex, as the source's registry entry asks (Sources' default_indexability).
+ * Every page carries openFDA's note (unvalidated, not for medical decisions, no endorsement). The list is indexed, and so is
+ * a recall that says what was recalled and why (2026-12-06): people search for the product in their kitchen. The data is public
+ * domain (CC0, open.fda.gov/license); the noindex it had was only the registry's default for a new source.
  */
 const showcase = require('openvibe-shared/showcase');
 const glyphs = require('openvibe-shared/glyphs');
+const seo = require('openvibe-shared/seo');
 const { html, raw, notice, badge } = require('../render/html');
 const { CLASSES, CLASS_TEXT, NOTE, FDA_REPORTS } = require('../food/recalls');
 
@@ -33,6 +35,7 @@ ${reason && x.reason ? html`<p class="small muted">${short(x.reason, 220)}</p>` 
 
 function mountRecalls(r, { ctx, page, config, signedIn, publicCache }) {
     const recalls = ctx.recalls;
+    const site = String(config.baseUrl).replace(/\/+$/, '');
 
     r.get('/recalls', async (req, res) => {
         const q = str(req.query.q);
@@ -90,9 +93,10 @@ ${noteBlock()}`,
             ['Reported', date(x.reported_on)],
         ];
         page(req, res, {
-            title: `Recall: ${short(x.product, 70)}`, index: false, cache: signedIn(req) ? null : publicCache,
+            title: `Recall: ${short(x.product, 70)}`, index: recalls.complete(x), cache: signedIn(req) ? null : publicCache,
             description: short(`${x.firm ? `${x.firm}: ` : ''}${x.reason || x.product}`, 160),
             crumbs: [{ label: 'Food recalls', href: '/recalls' }, { label: x.recall_number }],
+            jsonLd: [seo.jsonLd.breadcrumbs([{ name: 'Food recalls', url: `${site}/recalls` }, { name: x.recall_number, url: `${site}/recalls/${x.recall_number}` }])],
             styles: [showcase.STYLESHEET], localStyles: ['css/recalls.css'],
             body: html`<h1 class="recall-title">${short(x.product, 200)}</h1>
 <p class="recall-head">${classBadge(x.classification)} ${x.status ? badge(x.status) : ''}</p>
