@@ -49,14 +49,14 @@ function load(env = process.env) {
         },
         osm: {
             nominatimUrl: trim(env.FOOD_NOMINATIM_URL || 'https://nominatim.openstreetmap.org'),
-            overpassUrl: trim(env.FOOD_OVERPASS_URL || 'https://overpass-api.de/api/interpreter'),
-            // Public Overpass servers tried in order, each with overpassTryMs of the timeoutMs budget: one is often
-            // overloaded (2026-10-24: overpass-api.de took 26 s and returned nothing, so every near search took 25 s).
-            // The fallbacks are the OSM wiki's public instances without request limits: private.coffee (formerly
-            // overpass.kumi.systems, the same servers) and VK Maps (2026-10-25: the only one answering while the others
-            // timed out).
-            overpassUrls: [...new Set([trim(env.FOOD_OVERPASS_URL || 'https://overpass-api.de/api/interpreter'),
-                ...String(env.FOOD_OVERPASS_FALLBACK_URLS ?? 'https://overpass.private.coffee/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter')
+            // Our own index of OpenStreetMap's places (OpenVibe.Sources server/places/), always asked first: it answers in
+            // milliseconds and tells nobody where a person is looking. A 4xx or 5xx means "ask the next one".
+            placesUrl: trim(env.OV_PLACES_URL ?? (env.NODE_ENV === 'production' ? 'http://127.0.0.1:4720/internal/places/interpreter' : '')),
+            // Then the public Overpass servers that allow websites, in order, each with overpassTryMs of the timeoutMs
+            // budget: private.coffee ("any project … including commercial use") and VK Maps. Never overpass-api.de: its
+            // policy excludes websites, and on 2026-12-07 it refused us while the other two were down.
+            overpassUrls: [...new Set([trim(env.FOOD_OVERPASS_URL || 'https://overpass.private.coffee/api/interpreter'),
+                ...String(env.FOOD_OVERPASS_FALLBACK_URLS ?? 'https://maps.mail.ru/osm/tools/overpass/api/interpreter')
                     .split(',').map((u) => trim(u)).filter(Boolean)])],
             overpassTryMs: Math.max(1000, int(env.FOOD_OVERPASS_TRY_MS, 8_000)),
             // Identify to OSM with a contact URL, as both policies require; never a browser User-Agent.

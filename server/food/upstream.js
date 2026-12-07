@@ -107,7 +107,8 @@ function createUpstream({ config, s, fetchImpl = globalThis.fetch, now = () => D
     const overpassKey = (query) => `overpass:${crypto.createHash('sha256').update(query).digest('hex')}`;
 
     /**
-     * One bounded Overpass query → its elements. Cached by the query text, so the same area is asked once. The servers
+     * One bounded Overpass query → its elements. Cached by the query text, so the same area is asked once. Our own places
+     * index (osm.placesUrl) is asked first, every time and without a pause. When it cannot answer, the servers
      * in osm.overpassUrls are tried in order, each for `tryMs` (the last one for what is left of `budgetMs`), so one
      * overloaded server no longer holds the page for the whole budget; the one that answered last goes first (on
      * 2026-10-25 only the third answered, and a search spent 16 s on the first two before reaching it). A query that just failed refuses at once for
@@ -115,22 +116,23 @@ function createUpstream({ config, s, fetchImpl = globalThis.fetch, now = () => D
      */
     function overpass(query, { budgetMs = osm.timeoutMs, tryMs = osm.overpassTryMs, force = false } = {}) {
         const body = `data=${encodeURIComponent(query)}`;
-        const all = osm.overpassUrls && osm.overpassUrls.length ? osm.overpassUrls : [osm.overpassUrl];
+        const all = osm.overpassUrls;
+        const post = { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body };
         const urls = lastGood && all.includes(lastGood) ? [lastGood, ...all.filter((u) => u !== lastGood)] : all;
         return cached(overpassKey(query), async () => {
             const started = now();
             let tried = 0;
+            if (osm.placesUrl) {
+                try { return await fetchJson(new URL(osm.placesUrl), post, { timeoutMs: Math.min(budgetMs, 5000) }); }
+                catch (err) { log.warn && log.warn(`[OpenVibe.Food] our places index: ${err.message}`); }
+            }
             for (const [i, base] of urls.entries()) {
                 const left = budgetMs - (now() - started);
                 if (left < 1000) break;
                 const timeoutMs = i === urls.length - 1 ? left : Math.min(left, tryMs);
                 tried++;
                 try {
-                    const answer = await pacerFor(base).run(() => fetchJson(new URL(base), {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                        body,
-                    }, { timeoutMs }));
+                    const answer = await pacerFor(base).run(() => fetchJson(new URL(base), post, { timeoutMs }));
                     lastGood = base;
                     return answer;
                 } catch (err) {
