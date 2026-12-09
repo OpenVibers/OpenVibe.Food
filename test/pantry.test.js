@@ -98,6 +98,9 @@ const SAME = { 'sec-fetch-site': 'same-origin' };
             const back = await t.get('/pantry?saved=1', { as: kim });
             assert.match(back.text, /Cupboard saved\./);
             assert.match(back.text, /Tuna sandwich/);
+            // UI note #252 (12-08): a recipe one item away named it as "missing [object Object]".
+            assert.ok(!back.text.includes('[object Object]'), 'no object printed as text');
+            assert.match(back.text, / · missing [A-Z][^<]+<\/li>/, 'what is missing, by name');
         });
 
         await check('another site cannot change a signed-in visitor\'s cupboard', async () => {

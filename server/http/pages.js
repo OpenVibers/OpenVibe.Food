@@ -741,7 +741,7 @@ ${f.tags.length ? html`<p class="tags">${f.tags.map((t) => badge(t))}</p>` : ''}
         const groupsBlock = Object.entries(foods.GROUPS).map(([id, def]) => html`<fieldset class="pantry-group"><legend>${def.name}</legend>
 ${foods.FOODS.filter((f) => f.group === id).map((f) => html`<label class="pantry-item"><input type="checkbox" name="items" value="${f.slug}"${have.has(f.slug) ? raw(' checked') : ''}> ${f.name}</label>`)}
 </fieldset>`);
-        const recipeLine = (x) => html`<li><b>${x.name}</b> — serves ${x.serves}, about ${x.minutes} minutes${x.missing && x.missing.length ? html` · missing ${x.missing.join(', ')}` : ''}</li>`;
+        const recipeLine = (x) => html`<li><b>${x.name}</b> — serves ${x.serves}, about ${x.minutes} minutes${x.missing && x.missing.length ? html` · missing ${x.missing.map((m) => (m && typeof m === 'object' ? m.name : m)).join(', ')}` : ''}</li>`;
         page(req, res, {
             description: 'Keep what is in your cupboard, added by barcode, photo or receipt, and see which budget recipes you can make with it now.', title: 'Your cupboard', crumbs: [{ label: 'Your cupboard' }], styles: [showcase.STYLESHEET, 'ov-upload.css'], localStyles: ['css/pantry.css'], head: `<script src="${ovServe.url('ov-upload.js')}" defer></script>`, scripts: ['js/barcode-scan.js', 'js/pantry-photo.js'],
             body: html`<h1>Your cupboard</h1>
