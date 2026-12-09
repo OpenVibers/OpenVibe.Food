@@ -1,6 +1,7 @@
 /* Food boxes (server/http/box-pages.js) on the OpenVibe Kit (kit.css): the diets as a strip of chips, a box's stated
    price as its headline, its facts as rows, what it comes to, its links across OpenVibe, and boxes side by side. */
-.bx-diets { display: flex; gap: 6px; margin: 0 -16px 12px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+/* Every diet in sight: the chips wrap instead of running off a phone's edge (Codex's UI note #128, 12-08). */
+.bx-diets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .bx-diets::-webkit-scrollbar { display: none; }
 .bx-diets a { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 5px 13px; border-radius: 999px; border: 1px solid var(--border, color-mix(in srgb, var(--text-primary, #fff) 12%, transparent)); color: var(--text-secondary, #b6c2d4); font-size: .88rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
 .bx-diets a:hover { border-color: var(--accent, #3b82f6); }
