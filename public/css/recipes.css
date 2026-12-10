@@ -27,3 +27,10 @@
 .lib-grid { list-style: none; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); }
 .lib-card h2 { margin: 0 0 6px; font-size: 1.1rem; }
 .lib-recipe .recipe-head h1 { margin: 0; font-size: 1.6rem; }
+
+/* The page arrows of the recipe library and Recall (12-09, UI note #373: "Older" was a bare 61 × 23 px link at the end
+   of the list). Newer at the start, Older at the end, each a 44 px pill. */
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 24px 0 8px; }
+.pager a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card, var(--bg-secondary)); color: inherit; font-weight: 600; text-decoration: none; }
+.pager span { color: var(--text-secondary); font-size: 0.9rem; }
+.pager a:hover { border-color: var(--text-secondary); }
