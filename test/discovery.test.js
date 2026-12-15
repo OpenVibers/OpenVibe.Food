@@ -33,7 +33,7 @@ const PRIVATE = ['/auth/', '/api/'];
             assert.strictEqual(r.status, 200);
             assert.match(r.headers.get('content-type'), /^application\/xml/);
             assert.match(r.headers.get('cache-control') || '', /public, max-age=\d+/);
-            for (const p of ['/', '/updates']) assert.ok(r.text.includes(`<loc>https://openvibe.food${p}</loc>`), `no ${p} entry`);
+            for (const p of ['/', '/updates', '/boxes', '/delivery']) assert.ok(r.text.includes(`<loc>https://openvibe.food${p}</loc>`), `no ${p} entry`);
             for (const p of ['/auth/login', '/api/v1/ping']) assert.ok(!r.text.includes(`<loc>https://openvibe.food${p}</loc>`), `${p} is not a public page`);
             const lastmods = [...r.text.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((m) => m[1]);
             assert.ok(lastmods.length > 0, 'no lastmod anywhere');
