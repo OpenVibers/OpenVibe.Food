@@ -26,6 +26,8 @@ const PAGE_TEXT = {
     '/foods': ['The food list', 'Every food OpenVibe.Food plans with: nutrition per serving and per 100 g, and a typical price band.'],
     '/recalls': ['Food recalls', 'The FDA\'s food recall reports, newest first: what was recalled, by whom, why, where it was sold and how serious it is (openFDA, public domain).'],
     '/updates': ['What shipped on OpenVibe.Food', 'This site\'s update log, from the network changelog feed.'],
+    '/boxes': ['Food boxes and meal kits', 'Every meal kit, ready-meal service and food box (produce, meat and fish, snacks, coffee, baby food, dog food) side by side, with the prices their own pages state.'],
+    '/delivery': ['Food delivery', 'Search DoorDash, Uber Eats, Grubhub, Seamless, Caviar and Instacart at once, and compare meal kits.'],
 };
 const SUMMARIES = {
     '/': 'Find food near you, plan budget meals and cook from what you have.',
@@ -33,6 +35,8 @@ const SUMMARIES = {
     '/plan': 'A meal plan with a shopping list and an estimated cost.',
     '/foods': 'Nutrition per serving and per 100 g, and a typical price band, for every food.',
     '/recalls': 'The FDA\'s food recall reports, newest first.',
+    '/boxes': 'Every meal kit, ready-meal service and food box side by side, with the prices their own pages state.',
+    '/delivery': 'Search the delivery apps at once and compare meal kits.',
     '/updates': 'What shipped on the site.',
 };
 
@@ -60,6 +64,10 @@ const publicPages = () => [
     { path: '/plan', changefreq: 'weekly', priority: 0.9 },
     { path: '/foods', changefreq: 'weekly', priority: 0.8 },
     { path: '/recalls', changefreq: 'daily', priority: 0.8 },
+    // 12-15 (the owner: "anything not offered to search engines is offered"): food boxes and delivery are indexable
+    // and were in no sitemap.
+    { path: '/boxes', changefreq: 'weekly', priority: 0.8 },
+    { path: '/delivery', changefreq: 'weekly', priority: 0.7 },
     { path: '/updates', changefreq: 'daily', priority: 0.5 },
     ...foods.FOODS.map((f) => ({
         path: `/foods/${f.slug}`, changefreq: 'monthly', priority: 0.5,
