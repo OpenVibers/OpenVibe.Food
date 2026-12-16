@@ -687,14 +687,22 @@ ${list.length ? sections : notice('Nothing matched. Try a shorter word.', 'warn'
             body: html`<h1>${f.name}</h1>
 <p class="muted">${f.group_name} · a serving is ${f.serving_size}${f.serving_grams ? html` (about ${f.serving_grams} g)` : ''} · ${f.servings} servings a pack.</p>
 <h2>Nutrition</h2>
-${table(['', 'A serving', f.per_100g ? 'Per 100 g' : 'Per 100 g'], [
-                ['Energy', `${f.nutrition.kcal} kcal`, f.per_100g ? html`${f.per_100g.kcal} kcal` : '—'],
-                ['Protein', `${f.nutrition.protein_g} g`, f.per_100g ? html`${f.per_100g.protein_g} g` : '—'],
-                ['Carbohydrate', `${f.nutrition.carbs_g} g`, f.per_100g ? html`${f.per_100g.carbs_g} g` : '—'],
-                ['Fat', `${f.nutrition.fat_g} g`, f.per_100g ? html`${f.per_100g.fat_g} g` : '—'],
-                ['Fibre', `${f.nutrition.fiber_g} g`, f.per_100g ? html`${f.per_100g.fiber_g} g` : '—'],
+${f.per_100g ? '' : html`<p class="muted small">This item names no pack weight, so the values are a serving's only: no per-100 g figure rather than a guess. A pack is about ${f.package_kcal} kcal.</p>`}
+${f.per_100g ? table(['', 'A serving', 'Per 100 g'], [
+                ['Energy', `${f.nutrition.kcal} kcal`, html`${f.per_100g.kcal} kcal`],
+                ['Protein', `${f.nutrition.protein_g} g`, html`${f.per_100g.protein_g} g`],
+                ['Carbohydrate', `${f.nutrition.carbs_g} g`, html`${f.per_100g.carbs_g} g`],
+                ['Fat', `${f.nutrition.fat_g} g`, html`${f.per_100g.fat_g} g`],
+                ['Fibre', `${f.nutrition.fiber_g} g`, html`${f.per_100g.fiber_g} g`],
+            ]) : table(['', 'A serving'], [
+                // No pack weight: no empty per-100 g column; the reason is said once, above (12-16, UI note #1395).
+                ['Energy', `${f.nutrition.kcal} kcal`],
+                ['Protein', `${f.nutrition.protein_g} g`],
+                ['Carbohydrate', `${f.nutrition.carbs_g} g`],
+                ['Fat', `${f.nutrition.fat_g} g`],
+                ['Fibre', `${f.nutrition.fiber_g} g`],
             ])}
-<p class="muted small">${f.per_100g ? `Per 100 g is worked out from the ${f.pack_grams} g pack the name states and the typical values a serving carries; it is approximate.` : 'This item names no pack weight, so no per-100 g figure is given rather than guess one.'} A pack is about ${f.package_kcal} kcal.</p>
+${f.per_100g ? html`<p class="muted small">Per 100 g is worked out from the ${f.pack_grams} g pack the name states and the typical values a serving carries; it is approximate. A pack is about ${f.package_kcal} kcal.</p>` : ''}
 <h2>Typical price</h2>
 <p>${f.price == null ? 'No price recorded.' : f.price_max != null && f.price_max > f.price
     // A range says it: the cheapest store's band beside it read as the usual price (12-16, UI note #1351: "$1.99 to $3.49 a
