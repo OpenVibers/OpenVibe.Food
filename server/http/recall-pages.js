@@ -58,12 +58,9 @@ function mountRecalls(r, { ctx, page, config, signedIn, publicCache }) {
             body: html`<h1>Food recalls</h1>
 <p class="lede">The FDA's food recall reports, newest first: what was recalled, by whom, why, and where it was sold. ${all ? html`${all} recalls so far.` : ''}</p>
 <form class="ov-form filter-form" method="get" action="/recalls" role="search">
-<label for="rq">Product or company</label>
-<input id="rq" name="q" type="search" value="${q || ''}" maxlength="80" placeholder="cheese, peanut butter, a brand…">
-<label for="rclass">How serious</label>
-<select id="rclass" name="class"><option value="">Every class</option>${CLASSES.map((c) => html`<option value="${c}"${c === classification ? raw(' selected') : ''}>${c}</option>`)}</select>
-<label for="rstate">Company's state</label>
-<select id="rstate" name="state"><option value="">Every state</option>${states.map((s) => html`<option value="${s.state}"${s.state === state ? raw(' selected') : ''}>${s.state} (${s.n})</option>`)}</select>
+<div class="ff-field"><label for="rq">Product or company</label><input id="rq" name="q" type="search" value="${q || ''}" maxlength="80" placeholder="cheese, peanut butter, a brand…"></div>
+<div class="ff-field"><label for="rclass">How serious</label><select id="rclass" name="class"><option value="">Every class</option>${CLASSES.map((c) => html`<option value="${c}"${c === classification ? raw(' selected') : ''}>${c}</option>`)}</select></div>
+<div class="ff-field"><label for="rstate">Company's state</label><select id="rstate" name="state"><option value="">Every state</option>${states.map((s) => html`<option value="${s.state}"${s.state === state ? raw(' selected') : ''}>${s.state} (${s.n})</option>`)}</select></div>
 <button class="sc-btn" type="submit">Filter</button>
 </form>
 <details class="recall-classes"><summary>What Class I, II and III mean</summary><ul>${CLASSES.map((c) => html`<li>${classBadge(c)} ${CLASS_TEXT[c]}.</li>`)}</ul></details>
