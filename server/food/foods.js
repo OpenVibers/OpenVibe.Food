@@ -36,9 +36,9 @@ const ROWS = [
     ['oatmeal', 'Oats, Old Fashioned (42 oz)', 'grains', 30, '1/2 cup dry', 150, 5, 27, 3, 4, true, 'shelf-stable,fiber,breakfast'],
     ['tortillas', 'Flour Tortillas (10 ct)', 'grains', 10, '1 tortilla', 140, 4, 24, 3, 1, false, 'wraps,versatile,no-cook'],
     ['jiffy-mix', 'Corn Muffin Mix (8.5 oz)', 'grains', 6, '1 muffin', 180, 3, 28, 5, 1, true, 'shelf-stable,baking'],
-    ['mac-cheese', 'Mac & Cheese Box (7.25 oz)', 'grains', 3, '1 cup prepared', 220, 8, 48, 2, 2, true, 'shelf-stable,kid-friendly'],
+    ['mac-cheese', 'Mac & Cheese Box (7.25 oz)', 'grains', 3, '2.5 oz dry (about 1 cup prepared)', 220, 8, 48, 2, 2, true, 'shelf-stable,kid-friendly'],
     ['granola-bars', 'Granola Bars (6 ct)', 'grains', 6, '1 bar', 100, 2, 19, 3, 1, true, 'shelf-stable,portable'],
-    ['instant-coffee', 'Instant Coffee (8 oz jar)', 'grains', 120, '1 tsp', 0, 0, 0, 0, 0, true, 'shelf-stable,no-calories'],
+    ['instant-coffee', 'Instant Coffee (8 oz jar)', 'drinks', 120, '1 tsp', 0, 0, 0, 0, 0, true, 'shelf-stable,no-calories'],
     // vegetables
     ['potatoes-5lb', 'Russet Potatoes (5 lb)', 'vegetables', 10, '1 medium', 160, 4, 37, 0, 4, true, 'calorie-dense,versatile'],
     ['canned-corn', 'Canned Corn (15 oz)', 'vegetables', 3.5, '1/2 cup', 60, 2, 14, 0.5, 2, true, 'shelf-stable,ready-to-eat'],
@@ -130,6 +130,9 @@ const GROUPS = {
     fruits: { name: 'Fruits', dailyMin: 200, examples: 'Bananas, apples, oranges, canned fruit' },
     dairy: { name: 'Dairy', dailyMin: 720, examples: 'Milk, cheese, yogurt' },
     fats: { name: 'Fats & Oils', dailyMin: 25, examples: 'Cooking oil, butter, peanut butter, avocado' },
+    // Not a MyPlate group: what you drink, with no daily minimum, so a plan never adds it (12-16, UI note #1432: Instant
+    // Coffee was filed under Grains).
+    drinks: { name: 'Drinks', dailyMin: 0, examples: 'Coffee, tea' },
 };
 
 // Which meals an item suits (ported); used to lay a plan out over breakfast, lunch, dinner and snacks.

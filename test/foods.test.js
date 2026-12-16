@@ -16,8 +16,9 @@ const foods = require('../server/food/foods');
             assert.strictEqual(r.status, 200, r.text);
             const b = r.json();
             assert.ok(b.count >= 40, `only ${b.count} foods`);
-            assert.strictEqual(b.groups.length, 6);
-            assert.deepStrictEqual(b.groups.map((g) => g.group).sort(), ['dairy', 'fats', 'fruits', 'grains', 'protein', 'vegetables']);
+            // The six MyPlate groups and Drinks (12-16, UI note #1432: coffee is not a grain).
+            assert.strictEqual(b.groups.length, 7);
+            assert.deepStrictEqual(b.groups.map((g) => g.group).sort(), ['dairy', 'drinks', 'fats', 'fruits', 'grains', 'protein', 'vegetables']);
             for (const f of b.foods) {
                 assert.ok(f.name && f.group && f.serving_size, JSON.stringify(f));
                 assert.ok(f.nutrition_per_serving.kcal >= 0 && f.nutrition_per_serving.protein_g >= 0);
