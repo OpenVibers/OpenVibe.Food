@@ -696,7 +696,11 @@ ${table(['', 'A serving', f.per_100g ? 'Per 100 g' : 'Per 100 g'], [
             ])}
 <p class="muted small">${f.per_100g ? `Per 100 g is worked out from the ${f.pack_grams} g pack the name states and the typical values a serving carries; it is approximate.` : 'This item names no pack weight, so no per-100 g figure is given rather than guess one.'} A pack is about ${f.package_kcal} kcal.</p>
 <h2>Typical price</h2>
-<p>${f.price == null ? 'No price recorded.' : html`<b>${money(f.price)}</b> to ${money(f.price_max)} a pack · ${f.band_label} · ${money(f.cost_per_serving)} a serving`}</p>
+<p>${f.price == null ? 'No price recorded.' : f.price_max != null && f.price_max > f.price
+    // A range says it: the cheapest store's band beside it read as the usual price (12-16, UI note #1351: "$1.99 to $3.49 a
+    // pack · under $2 a pack", three of four stores over $2). The band only when every store asks the same.
+    ? html`<b>${money(f.price)}</b> to ${money(f.price_max)} a pack · ${money(f.cost_per_serving)} a serving at the cheapest`
+    : html`<b>${money(f.price)}</b> a pack · ${f.band_label} · ${money(f.cost_per_serving)} a serving`}</p>
 ${table(['Store', 'A pack'], f.prices.map((p) => [p.store_name, money(p.price)]))}
 <p class="muted small">Typical 2025 US (Washington) prices carried over from the OpenVibe.Tools grocery dataset; not a live price.</p>
 ${official ? html`<h2>US average price</h2>

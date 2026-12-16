@@ -80,6 +80,11 @@ const foods = require('../server/food/foods');
             assert.ok(one.text.includes('106 kcal'), 'the per-100 g energy is rendered');
             assert.ok(/Grocery Outlet/.test(one.text), 'the price table by chain');
             assert.ok(one.text.includes('Not a live price') || one.text.includes('not a live price'));
+            // A range says it; the cheapest store's band beside it read as the usual price (UI note #1351: "$1.99 to $3.49 a
+            // pack · under $2 a pack" for chicken breasts, three of four stores over $2).
+            const chicken = await t.get('/foods/chicken-breast');
+            assert.ok(chicken.text.includes('to $3.49 a pack · '), 'the range');
+            assert.ok(!/to \$3\.49 a pack · under \$2 a pack/.test(chicken.text), 'never the cheapest band beside a range');
 
             const bad = await t.get('/foods/caviar');
             assert.strictEqual(bad.status, 404);
