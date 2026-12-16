@@ -55,6 +55,7 @@ function planMeals(input = {}) {
     // 1. Coverage. Prefer items whose pack states a weight, so the daily minimum can be met by arithmetic.
     const coverage = [];
     for (const [group, def] of Object.entries(GROUPS)) {
+        if (!def.dailyMin) continue;   // a group with no daily minimum (Drinks) is never needed to cover a day
         const inGroup = FOODS.filter((f) => f.group === group && f.price != null);
         const withGrams = inGroup.filter((f) => f.serving_grams);
         const pick = (withGrams.length ? withGrams : inGroup).sort(byCost)[0];
@@ -89,7 +90,8 @@ function planMeals(input = {}) {
     const totalProtein = items.reduce((n, i) => n + i.protein_g, 0);
     const personDays = s.people * s.days;
 
-    const groupCoverage = Object.entries(GROUPS).map(([group, def]) => {
+    // The food groups a day needs: one with no daily minimum (Drinks) is not one a plan must cover.
+    const groupCoverage = Object.entries(GROUPS).filter(([, def]) => def.dailyMin > 0).map(([group, def]) => {
         const mine = items.filter((i) => i.group === group);
         return { group, name: def.name, daily_min_g: def.dailyMin, covered: mine.length > 0, items: mine.length, packs: mine.reduce((n, i) => n + i.packs, 0), cost: round(mine.reduce((n, i) => n + i.cost, 0), 2) };
     });
