@@ -345,7 +345,7 @@ ${plan.notes.map((n) => html`<p class="muted small">${n}</p>`)}`;
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE,
             crumbs: [{ label: 'Meal plan' }], styles: [showcase.STYLESHEET],
             body: html`<h1>Plan meals</h1>
-<p class="lede">It buys one item from each of the six food groups first, cheapest per serving, then fills up with the best calories per dollar. Deterministic: the same numbers always give the same plan.</p>
+<p class="lede">It selects one item from each of the six food groups first, cheapest per serving, then fills up with the best calories per dollar. Deterministic: the same numbers always give the same plan.</p>
 ${planForm(spec)}
 ${savedId && /^pln_[0-9A-Z]{26}$/.test(savedId) ? notice(html`Saved. <a href="/plan/p/${savedId}">Open it</a> to tick the shopping list off or share it with your household.`, 'ok') : ''}
 ${problem ? notice(problem, 'warn') : ''}
