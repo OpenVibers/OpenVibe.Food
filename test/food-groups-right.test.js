@@ -13,5 +13,5 @@ assert.strictEqual(coffee.group, 'drinks');
 assert.strictEqual(coffee.group_name, 'Drinks');
 const mac = byId('mac-cheese');
 assert.strictEqual(mac.serving_size, '2.5 oz dry (about 1 cup prepared)', 'the serving weight is the dry mix, and says so');
-assert.ok(Math.abs(mac.serving_grams - 68.5) < 1, `about 68.5 g a serving (${mac.serving_grams})`);
+assert.ok(Math.abs(mac.serving_grams - 70.9) < 1, `the stated 2.5 oz, about 70.9 g a serving (${mac.serving_grams})`);
 console.log('food-groups-right: coffee is a drink, and mac & cheese weighs its dry mix');

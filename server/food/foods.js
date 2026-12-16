@@ -42,7 +42,7 @@ const ROWS = [
     // vegetables
     ['potatoes-5lb', 'Russet Potatoes (5 lb)', 'vegetables', 10, '1 medium', 160, 4, 37, 0, 4, true, 'calorie-dense,versatile'],
     ['canned-corn', 'Canned Corn (15 oz)', 'vegetables', 3.5, '1/2 cup', 60, 2, 14, 0.5, 2, true, 'shelf-stable,ready-to-eat'],
-    ['baby-carrots', 'Baby Carrots (1 lb)', 'vegetables', 6, '3 oz', 35, 1, 8, 0, 2, false, 'ready-to-eat,no-cook,vitamin-a'],
+    ['baby-carrots', 'Baby Carrots (1 lb)', 'vegetables', 5, '3 oz', 35, 1, 8, 0, 2, false, 'ready-to-eat,no-cook,vitamin-a'],
     ['canned-green-beans', 'Canned Green Beans (14.5 oz)', 'vegetables', 3.5, '1/2 cup', 20, 1, 4, 0, 1, true, 'shelf-stable,low-calorie'],
     ['frozen-mixed-veg', 'Frozen Mixed Vegetables (12 oz)', 'vegetables', 4, '3/4 cup', 50, 2, 10, 0, 3, false, 'needs-freezer,vitamin-rich'],
     ['onion-3lb', 'Yellow Onions (3 lb bag)', 'vegetables', 9, '1 medium', 45, 1, 11, 0, 1, true, 'flavor-base,long-lasting'],
@@ -188,7 +188,11 @@ function build([id, name, group, servings, servingSize, kcal, proteinG, carbsG, 
     const price = known.length ? known[0].price : null;
     const priceMax = known.length ? known[known.length - 1].price : null;
     const grams = packGrams(name);
-    const servingGrams = grams && servings ? round(grams / servings, 1) : null;
+    // A serving that states its own weight ("3 oz", "2.5 oz dry") weighs that; else the pack shared by its servings
+    // (12-16, UI note #1484: Baby Carrots said "3 oz (about 75.6 g)", the 1 lb bag split six ways, while 3 oz is 85 g).
+    const stated = /^\s*(\d+(?:\.\d+)?)\s*(oz|g|lb)\b/i.exec(String(servingSize || ''));
+    const servingGrams = stated ? round(Number(stated[1]) * UNIT_G[stated[2].toLowerCase()], 1)
+        : grams && servings ? round(grams / servings, 1) : null;
     const per100 = servingGrams ? {
         kcal: round(kcal * 100 / servingGrams),
         protein_g: round(proteinG * 100 / servingGrams, 1),
