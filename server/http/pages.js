@@ -660,10 +660,8 @@ ${table(['Food', 'Serving', 'kcal', 'Protein', 'Typical price'], items.map((f) =
             body: html`<h1>The food list</h1>
 <p class="lede">${foods.FOODS.length} items the planner and the cupboard use. Nutrition is typical, per serving; the price is a band from five budget chains.</p>
 <form class="ov-form filter-form" method="get" action="/foods">
-<label for="q">Search</label>
-<input id="q" name="q" type="search" value="${q || ''}" maxlength="80" placeholder="beans, oats, tuna…">
-<label for="group">Group</label>
-<select id="group" name="group"><option value="">All groups</option>${Object.entries(foods.GROUPS).map(([id, def]) => html`<option value="${id}"${id === group ? raw(' selected') : ''}>${def.name}</option>`)}</select>
+<div class="ff-field"><label for="q">Search</label><input id="q" name="q" type="search" value="${q || ''}" maxlength="80" placeholder="beans, oats, tuna…"></div>
+<div class="ff-field"><label for="group">Group</label><select id="group" name="group"><option value="">All groups</option>${Object.entries(foods.GROUPS).map(([id, def]) => html`<option value="${id}"${id === group ? raw(' selected') : ''}>${def.name}</option>`)}</select></div>
 <button class="sc-btn" type="submit">Filter</button>
 </form>
 ${list.length ? sections : notice('Nothing matched. Try a shorter word.', 'warn')}

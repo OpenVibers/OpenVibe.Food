@@ -46,6 +46,8 @@ button.sc-btn.sc-primary { border: 0; }
 /* The product's own pieces: search, results, plan, cupboard. Plain, and readable without JavaScript. */
 .ov-form { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 14px 0; }
 .ov-form label { display: block; font-size: .85rem; color: var(--text-secondary, #96a7c2); }
+/* A filter's label stays with its picker when the row wraps (12-16, UI note #1262: "How serious" ended one row, its picker began the next). */
+.ov-form .ff-field { display: grid; gap: 4px; min-width: 0; }
 .ov-form input, .ov-form select { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--border-light, #2c3d5c); background: var(--bg-secondary, #0f1729); color: inherit; }
 .ov-form input[type=search] { min-width: 240px; }
 .ov-form input[type=number] { width: 120px; }
