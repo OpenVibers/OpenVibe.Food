@@ -34,3 +34,9 @@
    x741 in a rail that scrolled); and a box's short details wrap instead of ending in an ellipsis. */
 nav.ovk-tabs[aria-label="Kinds of box"] { flex-wrap: wrap; overflow: visible; margin: -6px 0 0; padding: 6px 0 8px; }
 .ovk-list .ovk-row-sub > span:first-child { white-space: normal; overflow: visible; text-overflow: clip; }
+
+@media (pointer: coarse) {
+  .bx-diets { row-gap: 11px; }
+  .bx-diets a { position: relative; }
+  .bx-diets a::after { content: ''; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
+}

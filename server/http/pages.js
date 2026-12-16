@@ -71,7 +71,7 @@ function createPageRoutes(ctx) {
         return html`<form class="ov-form food-search${panel ? ' food-search-panel' : ''}" method="get" action="/near">
 ${panel ? html`<p class="food-search-title">Find food near you</p>` : ''}
 <div class="food-field food-field-where"><label for="q">Where are you?</label>
-<input id="q" name="q" type="search" placeholder="Town, city or postcode" value="${q}" maxlength="120" autocomplete="address-level2"></div>
+<input id="q" name="q" type="search" placeholder="Town, city or postcode" value="${q}" maxlength="120" autocomplete="address-level2"${panel ? raw(' data-ov-trending="off"') : ''}></div>
 <div class="food-field"><label for="kind">Looking for</label>
 <select id="kind" name="kind">${Object.entries(KINDS).map(([v, l]) => opt(v, l))}</select></div>
 <button class="sc-btn sc-primary" type="submit">Find food</button>
