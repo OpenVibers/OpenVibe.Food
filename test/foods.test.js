@@ -78,6 +78,12 @@ const foods = require('../server/food/foods');
             assert.ok(one.text.includes('Canned Tuna (5 oz)'));
             assert.ok(one.text.includes('Per 100 g'));
             assert.ok(one.text.includes('106 kcal'), 'the per-100 g energy is rendered');
+            // No pack weight: no empty per-100 g column, the reason said once above the values (UI note #1395).
+            const eggs = await t.get('/foods/eggs-dozen');
+            assert.ok(!/<th[^>]*>Per 100 g<\/th>/.test(eggs.text), 'no per-100 g column');
+            assert.ok(!/<td[^>]*>—<\/td>/.test(eggs.text.split('<h2>Typical price')[0]), 'no dash cells');
+            const why = eggs.text.indexOf('names no pack weight'), values = eggs.text.indexOf('>Energy<');
+            assert.ok(why > 0 && why < values, 'the reason comes before the values');
             assert.ok(/Grocery Outlet/.test(one.text), 'the price table by chain');
             assert.ok(one.text.includes('Not a live price') || one.text.includes('not a live price'));
             // A range says it; the cheapest store's band beside it read as the usual price (UI note #1351: "$1.99 to $3.49 a
