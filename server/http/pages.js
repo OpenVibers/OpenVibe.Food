@@ -700,7 +700,7 @@ ${f.per_100g ? table(['', 'A serving', 'Per 100 g'], [
                 ['Fat', `${f.nutrition.fat_g} g`],
                 ['Fibre', `${f.nutrition.fiber_g} g`],
             ])}
-${f.per_100g ? html`<p class="muted small">Per 100 g is worked out from the ${f.pack_grams} g pack the name states and the typical values a serving carries; it is approximate. A pack is about ${f.package_kcal} kcal.</p>` : ''}
+${f.per_100g ? html`<p class="muted small">Per 100 g is worked out from the serving weight shown above and the typical values a serving carries; it is approximate. A pack is about ${f.package_kcal} kcal.</p>` : ''}
 <h2>Typical price</h2>
 <p>${f.price == null ? 'No price recorded.' : f.price_max != null && f.price_max > f.price
     // A range says it: the cheapest store's band beside it read as the usual price (12-16, UI note #1351: "$1.99 to $3.49 a
