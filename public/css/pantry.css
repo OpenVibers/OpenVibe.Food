@@ -13,3 +13,5 @@
 .pantry-photo input[type=file] { display: block; margin: 6px 0 10px; max-width: 100%; }
 .pantry-seen { list-style: none; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .pantry-seen li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border, #1f2d47); border-radius: 10px; }
+.pantry-item, .pantry-photo-kind label, .pantry-seen label { display: inline-flex; align-items: center; min-height: 44px; }
+.pantry-item input[type=checkbox], .pantry-photo-kind input[type=radio], .pantry-seen input[type=checkbox] { width: 44px; height: 44px; }
