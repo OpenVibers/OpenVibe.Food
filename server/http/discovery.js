@@ -8,6 +8,7 @@
  * The sitemap carries every food page (server/food/foods.js) as well as the site's own pages, and llms-full.txt lists
  * the same set — the two must stay the same list.
  */
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const seo = require('openvibe-shared/seo');
@@ -110,6 +111,7 @@ function createDiscoveryRoutes(ctx) {
             ],
             optional: [
                 { title: 'Sitemap', url: abs('/sitemap.xml') },
+                { title: 'Feeds', url: abs('/feed.xml'), note: `RSS and Atom (${abs('/feed.atom')}) for new recipes` },
                 { title: 'Full text for language models', url: abs('/llms-full.txt') },
                 { title: 'Release metadata (JSON)', url: abs('/release.json') },
                 { title: 'OpenVibe.Network', url: 'https://openvibe.network', note: 'accounts, apps and grants' },
@@ -143,6 +145,43 @@ function createDiscoveryRoutes(ctx) {
         if (ctx.library) for (const x of await ctx.library.reviewed()) urls.push({ loc: abs(`/recipes/library/${x.slug}`), lastmod: String(x.reviewed_at || x.created_at).slice(0, 10), changefreq: 'monthly', priority: 0.6 });
         res.type('application/xml').set('Cache-Control', TEXT).send(seo.sitemapXml(urls));
     });
+
+    // New recipes: published recipes from the library, newest first, through seo.feedXml. Hidden ones never.
+    async function feedItems() {
+        if (!ctx.library) return [];
+        const { recipes } = await ctx.library.list({ limit: 50, offset: 0, staff: false });
+        return recipes.slice(0, 50).map((x) => {
+            const bits = [x.serves ? `Serves ${x.serves}` : null, x.minutes ? `About ${x.minutes} min` : null, x.cost != null ? `$${Number(x.cost).toFixed(2)} to buy${x.cost_partial ? '+' : ''}` : null].filter(Boolean).join(' · ');
+            return {
+                title: String(x.title || 'Recipe').slice(0, 160),
+                link: abs(`/recipes/library/${encodeURIComponent(x.slug)}`),
+                guid: `urn:openvibe.food:recipe:${x.slug}`,
+                description: `${bits ? `${bits}. ` : ''}A budget recipe written by OpenVibe.AI from OpenVibe.Food's food list.`.replace(/\s+/g, ' ').trim().slice(0, 500),
+                ...(x.created_at ? { published: x.created_at, updated: x.created_at } : {}),
+            };
+        });
+    }
+    const sendFeed = (req, res, format) => {
+        void (async () => {
+            const xml = seo.feedXml({
+                title: 'OpenVibe.Food: new recipes',
+                link: abs('/recipes/library'),
+                description: 'New budget recipes on OpenVibe.Food, written by OpenVibe.AI from the food list.',
+                language: 'en',
+                selfUrl: abs(format === 'rss' ? '/feed.xml' : '/feed.atom'),
+                items: await feedItems(),
+            }, { format });
+            const etag = `"${crypto.createHash('sha256').update(xml).digest('hex').slice(0, 32)}"`;
+            res.type(format === 'rss' ? 'application/rss+xml' : 'application/atom+xml').set('Cache-Control', 'public, max-age=300').set('ETag', etag);
+            const inm = req.headers && req.headers['if-none-match'];
+            if (inm && String(inm).split(',').some((t) => t.trim() === etag || t.trim() === `W/${etag}`)) return res.status(304).end();
+            return res.send(xml);
+        })().catch(() => {
+            if (!res.headersSent) res.status(503).type('text/plain').send('Feeds are unavailable right now.');
+        });
+    };
+    r.get('/feed.xml', (req, res) => sendFeed(req, res, 'rss'));
+    r.get('/feed.atom', (req, res) => sendFeed(req, res, 'atom'));
 
     return r;
 }
