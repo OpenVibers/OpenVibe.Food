@@ -272,7 +272,7 @@ ${out ? html`<section class="near-results">
 <p class="muted small">Within ${out.radius_km} km, nearest first. ${out.counts.total} found${out.counts.foodbank ? html` · ${out.counts.foodbank} food banks and pantries` : ''}${out.counts.grocery ? html` · ${out.counts.grocery} grocery stores (${out.counts.budget_grocery} budget)` : ''}.</p>
 ${resultsBlock(out)}
 ${osmNote(out.fetched_at)}
-</section>` : html`<p class="muted">Search for a town, a city or a postcode above — or link here with <code>?lat=</code> and <code>?lon=</code> from a map.</p>`}`,
+</section>` : html`<p class="muted">Search for a town, a city or a postcode above — or share a map link with the coordinates.</p>`}`,
         }, limited ? 429 : 200);
     }
 
