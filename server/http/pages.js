@@ -204,7 +204,7 @@ ${watchable ? html`<p class="muted small">Watch for changes opens OpenVibe.Watch
         page(req, res, {
             index: true, cache: signedIn(req) ? null : PUBLIC_CACHE,
             title: 'Food banks, cheap meals, every delivery app',
-            description: 'Find food banks and budget grocers, plan cheap meals with the shopping list and its cost, cook from what is in your cupboard and compare delivery apps.',
+            description: 'Food banks, grocers, cheap meal plans and recipes.',
             jsonLd: [
                 ...homeJsonLd(config),
                 seo.jsonLd.itemList('The most food for a dollar on OpenVibe.Food', byKcal.map((f) => ({ name: shortName(f), url: `${base}/foods/${f.slug}` })), { url: `${base}/foods` }),

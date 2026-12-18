@@ -86,6 +86,19 @@ function renderPage(o) {
         ? html`<nav class="crumbs" aria-label="Breadcrumbs">${o.crumbs.map((c, i) => html`${i ? ' / ' : ''}${c.href ? html`<a href="${c.href}">${c.label}</a>` : c.label}`)}</nav>`
         : '';
     const scripts = (o.scripts || []).map((rel) => html`<script src="${asset(rel)}" defer></script>`);
+    const headLines = [
+        `<meta name="referrer" content="${o.noReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}">`,
+        appIcon.headTags({ site: 'food' }),
+        seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: 'OpenVibe.Food: new recipes' }),
+        `<link rel="stylesheet" href="${asset('css/app.css')}">`,
+        ...(o.styles || []).map((name) => `<link rel="stylesheet" href="${esc(ovServe.url(name))}">`),
+        ...(o.localStyles || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`),
+        ...(o.inlineStyles || []).map((css) => `<style>${css}</style>`),
+        o.head || '',
+        render(scripts),
+        `<meta name="ov-boost" content="food@${esc(RELEASE)}">`,
+        `<script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
+    ].filter(Boolean).join('');
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
@@ -102,23 +115,12 @@ function renderPage(o) {
         navLinks: NAV,
         navbar: nav,
         footer,
-        head: `<meta name="referrer" content="${o.noReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}">
-${appIcon.headTags({ site: 'food' })}
-${seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: 'OpenVibe.Food: new recipes' })}
-<link rel="stylesheet" href="${asset('css/app.css')}">
-${(o.styles || []).map((name) => `<link rel="stylesheet" href="${esc(ovServe.url(name))}">`).join('\n')}
-${(o.localStyles || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`).join('\n')}
-${(o.inlineStyles || []).map((css) => `<style>${css}</style>`).join('\n')}
-${o.head || ''}
-${render(scripts)}
-<meta name="ov-boost" content="food@${esc(RELEASE)}">
-<script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
+        head: headLines,
         body: `<a class="skip" href="#main">Skip to content</a>
 <div id="navbar-mount"></div>
 <noscript><div class="account-bar" role="navigation" aria-label="Account">${render(account)}</div></noscript>
 <main id="main" class="page">
-${render(crumbs)}
-${render(o.body)}
+${render(crumbs) ? `${render(crumbs)}\n` : ''}${render(o.body)}
 ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently shipped on ${SITE_NAME}</h2>`, html: frame.shipped({ service: 'food', title: `Recently shipped on ${SITE_NAME}` }) }) : ''}
 </main>
 <script>
