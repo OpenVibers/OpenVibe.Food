@@ -23,6 +23,7 @@ const contracts = require('openvibe-contracts');
 const cache = require('openvibe-shared/cache-policy');
 
 const configLib = require('./config');
+const { createAnalyticsCollector } = require('./analytics');
 const { openStore } = require('./db');
 const { createKeyStore } = require('./auth/keys');
 const { createSso } = require('./auth/sso');
@@ -167,6 +168,12 @@ async function createApp(opts = {}) {
         crossOriginResourcePolicy: { policy: 'same-site' },
         referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     }));
+
+    // Server request analytics (plan-analytics-1219 P1): env-gated (ANALYTICS_INGEST_URL + a 32-byte
+    // ANALYTICS_VISITOR_KEY); unset or half-configured → null and nothing is mounted.
+    ctx.analytics = createAnalyticsCollector({ config, fetchImpl, log });
+    if (ctx.analytics) app.use(ctx.analytics);
+
     app.use(cookieParser());
 
     // ── Machine endpoints ───────────────────────────────────
