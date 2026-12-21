@@ -23,6 +23,17 @@ const LONG_RECALL = {
     title: 'A very long recall product name with many descriptive words detailing the frozen meal packaging and sizes and lot codes and distribution across many states in the country and more words',
     summary: 'Undeclared milk, egg, wheat, soy, sesame and peanuts; may contain traces of tree nuts.',
 };
+const RECALL_CONTEXT = 'The company checked the labels and asked each store to send back its records. Several stores had already put the packs on their shelves. ';
+const HAZARD_CASES = [
+    ['North Shore Organics Pasta Dinner Family Pack', RECALL_CONTEXT.repeat(3) + 'Testing confirmed undeclared peanuts in the sauce.', 'undeclared peanuts'],
+    ['Cedar Valley Bread', 'The rolls may contain sesame. ' + RECALL_CONTEXT.repeat(3), 'may contain sesame'],
+    ['Harbor Rice Cakes', RECALL_CONTEXT.repeat(2) + 'This lot may contain undeclared milk in the coating after the ingredient sheet from a different batch was used to print the front label for several of the family pack boxes in stores throughout the region.', 'may contain undeclared milk'],
+    ['Willow Oat Bites', RECALL_CONTEXT.repeat(3) + 'Stray pieces of wood were found.', 'Stray pieces of wood'],
+].map(([product, summary, hazard], i) => ({
+    ...RECALL, id: `itm_crawl_hazard_${i}`, identity: `F-001${i}-2027`, change_seq: i + 3,
+    title: 'Large pack: ' + product + ' with four wrapped portions and a long label about weight, size and style',
+    summary, product, hazard,
+}));
 const recipe = (slug, title, reviewed = true) => ({
     id: `lib_${slug}`, slug, title, theme: 'a one-pot dinner for four', serves: 4, minutes: 25,
     ingredients: [{ name: 'Rice', amount: '2 cups', food: 'white-rice' }], steps: ['Cook it.'], notes: null,
@@ -38,7 +49,7 @@ async function insertRecipe(t, r) {
 const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/markdown["']|<link\b[^>]*type=["']text\/markdown["'][^>]*rel=["']alternate["']/i.test(html);
 
 (async () => {
-    const source = { async listItems() { return { items: [RECALL, LONG_RECALL], next_after: 2, more: false, sources: {} }; } };
+    const source = { async listItems() { return { items: [RECALL, LONG_RECALL, ...HAZARD_CASES], next_after: 6, more: false, sources: {} }; } };
     const t = await boot({ recallSource: source });
     try {
         await t.ctx.recalls.pull();
@@ -183,6 +194,122 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             assert.ok((await t.get('/llms-full.txt')).text.includes(desc), 'llms-full keeps the same recall summary');
             assert.strictEqual((await t.get('/boxes/nope.md')).status, 404, 'missing box has no twin');
             assert.strictEqual((await t.get('/recalls/F-9999-2027.md')).status, 404, 'missing recall has no twin');
+        });
+
+        await check('long sourced reasons keep the identifiable product and hazard in all bounded public summaries', async () => {
+            const doc = require('linkedom').parseHTML;
+            const full = (await t.get('/llms-full.txt')).text;
+            for (const row of HAZARD_CASES) {
+                const path = `/recalls/${row.identity}`;
+                const { status, text } = await t.get(path);
+                assert.strictEqual(status, 200, path);
+                const { document } = doc(text);
+                const summary = document.querySelector('meta[name=description]').content;
+                assert.ok(summary.length <= 160, `${path} summary is ${summary.length} characters`);
+                for (const fact of [row.identity, row.product, row.hazard]) assert.ok(summary.includes(fact), `${path} missing "${fact}": ${summary}`);
+                for (const selector of ['meta[property="og:description"]', 'meta[name="twitter:description"]']) {
+                    assert.strictEqual(document.querySelector(selector).content, summary, path + ' ' + selector);
+                }
+                const graphs = [...document.querySelectorAll('script[type="application/ld+json"]')].flatMap(el => JSON.parse(el.textContent));
+                assert.ok(graphs.some(node => node.description === summary), path + ' JSON-LD description');
+                const lines = full.split('\n');
+                const rowAt = lines.indexOf('URL: https://openvibe.food' + path);
+                assert.ok(rowAt >= 0 && lines.slice(rowAt + 1, rowAt + 6).includes(summary), path + ' paired catalog description');
+                const why = [...document.querySelectorAll('main h2')].find(h => h.textContent === 'Why it was recalled');
+                assert.strictEqual(why?.nextElementSibling?.textContent, row.summary.trim(), path + ' keeps full reason visible');
+            }
+        });
+
+        await check('nested, indexed and repeated query keys keep actual HTML twin eligibility and view', async () => {
+            const cases = [
+                ['/boxes', 'diet[]=keto', false],
+                ['/boxes/', 'diet%5B0%5D=keto', false],
+                ['/boxes/', 'diet[3]=keto&diet[3]=keto', true, 'EveryPlate'],
+                ['/boxes/', 'diet=keto&diet[2]=low-carb', true, 'EveryPlate'],
+                ['/boxes/', 'q[]=coffee', true, 'EveryPlate'],
+                ['/boxes/', 'q=coffee&q=tea', true, 'EveryPlate'],
+                ['/boxes/', 'kind[1]=meat&kind[3]=fish', true, 'EveryPlate'],
+                ['/boxes/', 'kind[]=meat', true, 'ButcherBox', 'EveryPlate'],
+                ['/boxes/', 'kind[3]=meat', true, 'ButcherBox', 'EveryPlate'],
+                ['/boxes', 'kind=meat', true, 'ButcherBox', 'EveryPlate'],
+                ['/boxes/everyplate', 'people[]=4&meals[]=3', false],
+                ['/boxes/everyplate/', 'people[0]=4&meals[2]=3', false],
+                ['/boxes/everyplate/', 'people=2&people[0]=4&meals[]=3&meals[]=2', false],
+                ['/recalls/', 'page[]=2', false],
+                ['/recalls/', 'page[3]=2&page[9]=3', false],
+                ['/recalls/', 'page=1&page=2', true, 'North Shore Organics Pasta Dinner Family Pack'],
+            ];
+            for (const [pathname, query, eligible, present, absent] of cases) {
+                const page = `${pathname}?${query}`;
+                const html = await t.get(page);
+                assert.strictEqual(html.status, 200, page);
+                assert.strictEqual(hasAlt(html.text), eligible, page + ' head alternate');
+                const link = html.headers.get('link') || '';
+                const named = pathname.replace(/\/$/, '') + '.md?' + query;
+                if (eligible) {
+                    const alt = /<link\b[^>]*rel="alternate"[^>]*type="text\/markdown"[^>]*href="([^"]+)"/.exec(html.text)[1];
+                    assert.ok(link.includes('<' + alt.replace(/&amp;/g, '&') + '>; rel="alternate"'), page + ' head/HTTP link parity');
+                } else {
+                    assert.doesNotMatch(link, /rel="alternate"; type="text\/markdown"/, page + ' has no HTTP alternate');
+                    assert.match(html.headers.get('x-robots-tag') || '', /noindex/, page + ' HTML noindex');
+                }
+                for (const method of ['GET', 'HEAD']) {
+                    for (const [mode, url, accept] of [['named', named, '*/*'], ['query', page + '&format=markdown', '*/*'], ['Accept', page, 'text/markdown']]) {
+                        const r = await t.get(url, { method, headers: { accept } });
+                        const label = `${page} ${method} ${mode}`;
+                        assert.strictEqual(r.status, eligible || mode === 'Accept' ? 200 : 404, label);
+                        assert.match(r.headers.get('content-type') || '', !eligible && mode === 'Accept' ? /^text\/html/ : /^text\/markdown/, label);
+                        if (!eligible && mode === 'Accept') assert.match(r.headers.get('x-robots-tag') || '', /noindex/, label);
+                        if (method === 'HEAD') assert.strictEqual(r.text, '', label + ' no body');
+                        if (method === 'GET' && eligible) {
+                            if (present) assert.ok(r.text.includes(present) && html.text.includes(present), label + ' keeps ' + present);
+                            if (absent) assert.ok(!r.text.includes(absent) && !html.text.includes(absent), label + ' excludes ' + absent);
+                        }
+                    }
+                }
+            }
+            // Two in-flight variants must keep their own parsed filters even though the renderer stays anonymous.
+            const [keto, meat, unknown] = await Promise.all([
+                t.get('/boxes/?diet[0]=keto', { headers: { accept: 'text/markdown' } }),
+                t.get('/boxes.md?kind[0]=meat'),
+                t.get('/boxes.md?q[]=coffee'),
+            ]);
+            assert.match(keto.headers.get('content-type') || '', /^text\/html/);
+            assert.match(keto.headers.get('x-robots-tag') || '', /noindex/);
+            assert.ok(meat.text.includes('ButcherBox') && !meat.text.includes('EveryPlate'));
+            assert.ok(unknown.text.includes('EveryPlate'));
+
+        });
+
+        await check('each representation varies on Accept and Cookie, without changing private or conditional responses', async () => {
+            const user = t.network.addUser('foodfixtureviewer');
+            const path = '/boxes?kind=meat';
+            const assertVary = (r) => {
+                const fields = (r.headers.get('vary') || '').toLowerCase().split(/\s*,\s*/);
+                assert.ok(fields.includes('accept') && fields.includes('cookie'), `Accept and Cookie: ${fields}`);
+            };
+            const html = await t.get(path);
+            assert.match(html.headers.get('cache-control') || '', /\bpublic\b/);
+            assertVary(html);
+            const signedIn = await t.get(path, { as: user });
+            assertVary(signedIn);
+            assert.match(signedIn.headers.get('cache-control') || '', /\bprivate, no-store\b/);
+            assert.ok(signedIn.text.includes('foodfixtureviewer'));
+            for (const [url, accept] of [[path, 'text/markdown'], ['/boxes.md?kind=meat', '*/*'], [path + '&format=markdown', '*/*']]) {
+                const opts = { as: user, headers: { accept } };
+                const markdown = await t.get(url, opts);
+                assert.strictEqual(markdown.status, 200);
+                assert.match(markdown.headers.get('content-type') || '', /^text\/markdown/);
+                assertVary(markdown);
+                assert.ok(!markdown.text.includes('foodfixtureviewer'));
+                assert.match(markdown.headers.get('cache-control') || '', url === path ? /\bprivate\b/ : /\bpublic\b/);
+                const head = await t.get(url, { ...opts, method: 'HEAD' });
+                assertVary(head);
+                assert.strictEqual(head.text, '');
+                const cached = await t.get(url, { ...opts, headers: { accept, 'If-None-Match': markdown.headers.get('etag') } });
+                assert.strictEqual(cached.status, 304);
+                assertVary(cached);
+            }
         });
 
         await check('a failed recall or recipe lookup leaves discovery available; a long recall history cannot crowd out checked recipes', async () => {

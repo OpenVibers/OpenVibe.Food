@@ -259,7 +259,11 @@ async function createApp(opts = {}) {
             const p = String(req.path || '');
             if (p.endsWith('.md') || (req.query && req.query.format === 'markdown')
                 || req.accepts(['html', 'text/markdown']) === 'text/markdown') {
-                return twinContext.run({ res }, () => agentRouter(req, res, next));
+                // Use the same parsed filters as the HTML routes, not an approximation of Express's query parser.
+                const query = { ...req.query };
+                delete query.format;
+                res.vary('Cookie, Accept');
+                return twinContext.run({ res, query }, () => agentRouter(req, res, next));
             }
             return next();
         });

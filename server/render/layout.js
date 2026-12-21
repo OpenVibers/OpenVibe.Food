@@ -166,7 +166,8 @@ function send(res, status, o) {
     // A page rendered for a signed-in person names them in the account bar: never shared caches.
     const personal = o.viewer && o.viewer.kind === 'user';
     if (!res.get('Cache-Control')) res.set('Cache-Control', !personal && o.cache ? o.cache : cache.htmlHeaders({ private: true }));
-    res.set('Vary', 'Cookie');
+    // The same address can serve signed-out Markdown, and HTML still varies with the session cookie.
+    res.set('Vary', 'Cookie, Accept');
     const described = o.described !== undefined ? o.described
         : (o.index && status !== 404
             ? seoPages.describePage({ path: (o.path || '/').split('?')[0] || '/', baseUrl: o.config.baseUrl, title: o.title, answer: o.answer })

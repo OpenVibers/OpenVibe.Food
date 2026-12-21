@@ -48,25 +48,55 @@ function recipeAnswer(x) {
 function recallTitle(x) {
     return `Recall: ${cleanText((x && (x.product || x.recall_number)) || 'Food recall', 100)}`;
 }
+const RECALL_SIGNAL = /\b(?:undeclared|may contain|allergen\w*|contaminat\w*|salmonella|listeria|e\.\s*coli|botulism|foreign material|foreign objects?)\b/i;
+const RECALL_SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
+
+/** Prefer verbatim hazard-bearing sentences over distribution and packaging details. */
+function recallReason(reason, budget) {
+    if (reason.length <= budget) return reason;
+    const sentences = Array.from(RECALL_SENTENCES.segment(reason), ({ segment }) => segment.trim());
+    const hazards = sentences.filter((sentence) => RECALL_SIGNAL.test(sentence));
+    const combined = hazards.join(' ');
+    if (combined && combined.length <= budget) return combined;
+
+    const sentence = hazards[0] || sentences.at(-1);
+    if (sentence.length <= budget) return sentence;
+    // A long source sentence is an excerpt, not a rewritten finding. Retain words on both sides of its
+    // hazard (including qualifiers); without a recognizable marker, retain the end of the last sentence.
+    const marker = sentence.search(RECALL_SIGNAL);
+    const tail = sentence.length - budget + 2;
+    let start = marker < 0 ? tail : Math.min(tail, Math.max(0, marker - Math.floor(budget / 3)));
+    if (start > 0 && sentence[start - 1] !== ' ') {
+        const boundary = sentence.indexOf(' ', start) + 1;
+        if (boundary > start && boundary < start + budget - 2 && (marker < 0 || boundary <= marker)) start = boundary;
+    }
+    const omit = start > 0 ? '…' : '';
+    const text = sentence.slice(start).replace(/^[\uDC00-\uDFFF]/, '');
+    if (text.length <= budget - omit.length) return omit + text;
+    const head = text.slice(0, budget - omit.length - 1).replace(/[\uD800-\uDBFF]$/, '');
+    // Avoid cutting a word at the end when there is a useful space boundary after the hazard marker.
+    const end = head.lastIndexOf(' ');
+    return omit + (end > Math.max(0, marker - start) && text[head.length] !== ' ' ? head.slice(0, end) : head) + '…';
+}
+
 function recallAnswer(x) {
     const product = cleanText((x && (x.product || x.recall_number)) || 'a food', 240).replace(/_/g, ' ');
-    const reason = cleanText((x && x.reason) || '', 240).replace(/_/g, ' ').replace(/[.!?]+$/, '');
+    const reason = cleanText(String((x && x.reason) || '').replace(/_/g, ' '), 2000).replace(/[.!?]+$/, '');
     if (!reason) return fitText(`FDA recall for ${product}.`, 160);
     const before = 'FDA recall for ';
     const between = '. It was recalled for: ';
-    const after = '.';
-    const room = 160 - before.length - between.length - after.length;
-    let p = product;
-    let r = reason;
-    if (p.length + r.length > room) {
-        // A reason's late words are the hazards (allergens, contamination), so keep the reason whole whenever
-        // it fits beside a useful product prefix; trim a long product first, not the tail of the reason.
-        const minProduct = 16;
-        const pBudget = Math.min(p.length, Math.max(minProduct, room - Math.min(r.length, room - minProduct)));
-        p = fitText(p, Math.max(12, pBudget));
-        r = fitText(r, Math.max(12, room - p.length));
+    const room = 160 - before.length - between.length - 1;
+    if (reason.length <= room - 16) {
+        return `${before}${fitText(product, room - reason.length)}${between}${reason}.`;
     }
-    return `${before}${p}${between}${r}${after}`;
+    // Compact labels leave space for the hazard and an identifiable product. The public recall number
+    // disambiguates long product names whose variants differ beyond the displayed words.
+    const number = cleanText(x && x.recall_number, 16);
+    const lead = number ? `FDA recall ${number}: ` : 'FDA recall: ';
+    const join = '. Reason: ';
+    const available = 160 - lead.length - join.length - 1;
+    const excerpt = recallReason(reason, available - Math.min(product.length, 58)).replace(/[.!?]+$/, '');
+    return `${lead}${fitText(product, available - excerpt.length)}${join}${excerpt}.`;
 }
 
 const STATIC_INPUTS = Object.freeze({

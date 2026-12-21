@@ -4,29 +4,16 @@
 // and one recall, and the update log.
 //
 // A twin is the page's own render: the page router answers the request in-process, signed out, so a twin cannot
-// drift from the page a browser gets and never carries a signed-in person's view. A page that needs a person (a
-// saved plan, a shared plan, a pantry), a missing food, a noindex view or a non-public page answers nothing and
-// has no twin.
+// drift from the page a browser gets and never carries a signed-in person's view. Only a public page that names
+// its alternate gets a twin. Public noindex recipe pages can opt in without becoming indexable.
 const TWIN_PATH_RE = /^\/(?:near|plan|foods(?:\/[^/]+)?|delivery|boxes(?:\/[^/]+)?|recipes|recipes\/library(?:\/[^/]+)?|recalls(?:\/[^/]+)?|updates)?$/;
 
-/** Express parses a repeated query key into an array; mirror that for the in-process page render too. */
-function queryObject(query) {
-    const out = {};
-    if (!query) return out;
-    const entries = typeof query.entries === 'function' ? Array.from(query.entries()) : Object.entries(query);
-    for (const [k, v] of entries) {
-        if (Object.prototype.hasOwnProperty.call(out, k)) out[k] = Array.isArray(out[k]) ? [...out[k], v] : [out[k], v];
-        else out[k] = v;
-    }
-    return out;
-}
-
 /** A request as an anonymous browser makes it: no session, no cookies. */
-function anonymousRequest(path, query, host) {
+function anonymousRequest(path, query, host, parsedQuery) {
     const search = query && query.toString() ? `?${query.toString()}` : '';
     const url = `${path}${search}`;
     return {
-        method: 'GET', url, originalUrl: url, path, params: {}, query: queryObject(query),
+        method: 'GET', url, originalUrl: url, path, params: {}, query: parsedQuery || {},
         headers: { accept: 'text/html', host }, cookies: {}, body: undefined, protocol: 'https', secure: true,
         ip: '127.0.0.1', ips: ['127.0.0.1'], hostname: host,
         get(name) { return this.headers[String(name || '').toLowerCase()] || ''; },
@@ -62,7 +49,8 @@ function createAgentPages({ router, host, current = null }) {
     async function renderPublicPage(path, { query } = {}) {
         const p = String(path || '/').replace(/\/+$/, '') || '/';
         if (!TWIN_PATH_RE.test(p)) return null;
-        const req = anonymousRequest(p, query, host);
+        const context = current && current();
+        const req = anonymousRequest(p, query, host, context && context.query);
         req.viewer = { kind: 'anonymous' };
         const res = captureResponse();
         await new Promise((resolve) => {
@@ -76,16 +64,14 @@ function createAgentPages({ router, host, current = null }) {
             const timer = setTimeout(finish, 10000);
             if (timer.unref) timer.unref();
         });
-        // A page that needs a person, a missing page, a noindex view (a filter/comparison/query variant) or a page
-        // that does not advertise its Markdown alternate has no twin.
+        // Ineligible views (including filters, comparisons, and pages that need a person) advertise no alternate.
         if (res.statusCode !== 200 || res.body == null) return null;
         const html = Buffer.isBuffer(res.body) ? res.body.toString('utf8') : String(res.body);
         if (!/^text\/html/i.test(String(res.headers['Content-Type'] || ''))) return null;
         const link = res.headers.Link || res.headers.link || '';
         if (!/rel="alternate"/.test(String(link))) return null;
-        const context = current && current();
-        if (context && context.res && /<meta\s+name=["']robots["']\s+content=["']\s*noindex/i.test(html)) {
-            context.res.set('X-Robots-Tag', 'noindex, nofollow');
+        if (context && context.res && res.headers['X-Robots-Tag']) {
+            context.res.set('X-Robots-Tag', res.headers['X-Robots-Tag']);
         }
         return { html };
     }
