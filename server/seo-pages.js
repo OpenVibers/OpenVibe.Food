@@ -51,10 +51,81 @@ function recallTitle(x) {
 const RECALL_SIGNAL = /\b(?:undeclared|may contain|allergen\w*|contaminat\w*|salmonella|listeria|e\.\s*coli|botulism|foreign material|foreign objects?)\b/i;
 const RECALL_SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
 
-/** Prefer verbatim hazard-bearing sentences over distribution and packaging details. */
-function recallReason(reason, budget) {
+// A label review or an injury disclaimer does not name the reason for a recall. Prefer
+// concrete source facts and keep the language expressing uncertainty or a negative finding.
+const RECALL_ENTITY = /\b(?:salmonella|listeria|e\.\s*coli|botulism|(?:hard(?:\s+[a-z-]+){0,2}\s+plastic)|(?:pieces?|fragments?|shards?)\s+of\s+(?:[a-z-]+\s+){0,3}(?:plastic|glass|metal|wood|rubber))\b/gi;
+const ALLERGEN = '(?:tree nuts?|peanuts?|milk|eggs?|wheat|soy(?:beans?)?|sesame|fish|shellfish|crustaceans?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?)';
+const RECALL_ALLERGEN = new RegExp(
+    `\\b(?:(?:may|might|could) contain(?: traces of)?(?: undeclared)?|(?:contains?|contained) undeclared|undeclared)\\s+${ALLERGEN}\\b(?:\\s*(?:,\\s*(?:(?:and|or)\\s+)?|(?:and|or)\\s+|/\\s*)${ALLERGEN}\\b)*`, 'gi',
+);
+const QUALIFIER = /\b(?:may|might|could|possib(?:le|ly)|potential(?:ly)?|suspect(?:ed)?|unconfirmed|not|no)\b/gi;
+const REPORT = /\b(?:(?:tests?|testing|inspection)\s+)?(?:found|detected|confirmed|identified|contains?|contained)(?:\s+[a-z-]+){0,2}\s*$/i;
+const POST_REPORT = /^\s+(?:(?:was|were|is|are|has been|have been)\s+)?(?:not\s+)?(?:found|detected|confirmed|reported|identified)\b/i;
+const NEGATIVE = /\b(?:no|not|unconfirmed)\b/i;
+
+function recallFacts(sentence) {
+    const matches = [...sentence.matchAll(RECALL_ENTITY), ...sentence.matchAll(RECALL_ALLERGEN)]
+        .map((m) => ({ start: m.index, end: m.index + m[0].length }))
+        .sort((a, b) => a.start - b.start || b.end - a.end);
+    const spans = [];
+    for (const match of matches) {
+        const prev = spans.at(-1);
+        if (prev && (match.start <= prev.end || /^[ ,/]*(?:(?:and|or)[ ,/]*)?$/i.test(sentence.slice(prev.end, match.start)))) {
+            prev.end = Math.max(prev.end, match.end);
+        } else spans.push(match);
+    }
+    return spans.map(({ start, end }, i) => {
+        const prefix = sentence.slice(spans[i - 1]?.end || 0, start);
+        const context = prefix.split(/;|\b(?:but|while|although|whereas)\b/i).at(-1);
+        const scope = [...context.matchAll(QUALIFIER)][0];
+        const reported = REPORT.exec(context);
+        const after = POST_REPORT.exec(sentence.slice(end));
+        const left = scope ? start - context.length + scope.index : start;
+        const right = end + (after?.[0].length || 0);
+        const minimum = sentence.slice(left, right);
+        const full = reported && !scope && context.length - reported.index <= 32
+            ? sentence.slice(start - context.length + reported.index, right) : minimum;
+        // Preserve the verb in short excerpts if it states whether the hazard was found;
+        // nearby reporting details are optional if several separate facts need the space.
+        return { full, minimum, negative: NEGATIVE.test(minimum) };
+    });
+}
+
+function joinRecallFacts(spans) {
+    return [...new Set(spans)].join(' … ');
+}
+
+/** Choose complete sourced facts before generic review/packaging prose, without rewriting them. */
+function recallReason(reason, budget, maxBudget) {
     if (reason.length <= budget) return reason;
     const sentences = Array.from(RECALL_SENTENCES.segment(reason), ({ segment }) => segment.trim());
+    const facts = sentences.map((text) => ({ text, spans: recallFacts(text) }));
+    const concrete = facts.flatMap(({ spans }) => spans.filter((fact) => !fact.negative));
+    if (concrete.length) {
+        const complete = facts.filter(({ spans }) => spans.length && spans.every((fact) => !fact.negative)).map(({ text }) => text).join(' ');
+        if (complete && facts.every(({ spans }) => !spans.some((f) => f.negative) || spans.every((f) => f.negative)) && complete.length <= budget) return complete;
+        const contextual = joinRecallFacts(concrete.map(({ full }) => full));
+        if (contextual.length <= budget) return contextual;
+        const minimal = joinRecallFacts(concrete.map(({ minimum }) => minimum));
+        if (minimal.length <= budget) return minimal;
+        if (contextual.length <= maxBudget) return contextual;
+        if (minimal.length <= maxBudget) return minimal;
+        // Keep complete facts even if the full list cannot fit beside an identifiable product.
+        const kept = [];
+        for (const { minimum } of concrete) {
+            if (joinRecallFacts([...kept, minimum]).length <= maxBudget - 1) kept.push(minimum);
+        }
+        return kept.length ? joinRecallFacts(kept) + '…' : 'See the full recall reason';
+    }
+    if (facts.some(({ spans }) => spans.length)) {
+        // When all named terms are explicitly negative, never clip away their negation.
+        const safe = facts.find(({ text, spans }) => spans.length && text.length <= maxBudget);
+        return safe?.text || 'See the full recall reason';
+    }
+    return genericRecallExcerpt(sentences, budget);
+}
+
+function genericRecallExcerpt(sentences, budget) {
     const hazards = sentences.filter((sentence) => RECALL_SIGNAL.test(sentence));
     const combined = hazards.join(' ');
     if (combined && combined.length <= budget) return combined;
@@ -95,7 +166,7 @@ function recallAnswer(x) {
     const lead = number ? `FDA recall ${number}: ` : 'FDA recall: ';
     const join = '. Reason: ';
     const available = 160 - lead.length - join.length - 1;
-    const excerpt = recallReason(reason, available - Math.min(product.length, 58)).replace(/[.!?]+$/, '');
+    const excerpt = recallReason(reason, available - Math.min(product.length, 58), available - Math.min(product.length, 32)).replace(/[.!?]+$/, '');
     return `${lead}${fitText(product, available - excerpt.length)}${join}${excerpt}.`;
 }
 

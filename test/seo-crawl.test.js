@@ -29,10 +29,17 @@ const HAZARD_CASES = [
     ['Cedar Valley Bread', 'The rolls may contain sesame. ' + RECALL_CONTEXT.repeat(3), 'may contain sesame'],
     ['Harbor Rice Cakes', RECALL_CONTEXT.repeat(2) + 'This lot may contain undeclared milk in the coating after the ingredient sheet from a different batch was used to print the front label for several of the family pack boxes in stores throughout the region.', 'may contain undeclared milk'],
     ['Willow Oat Bites', RECALL_CONTEXT.repeat(3) + 'Stray pieces of wood were found.', 'Stray pieces of wood'],
-].map(([product, summary, hazard], i) => ({
-    ...RECALL, id: `itm_crawl_hazard_${i}`, identity: `F-001${i}-2027`, change_seq: i + 3,
+    ['Harbor Fresh Roasted Pepper Pasta', 'The food was distributed through household retailers as part of a multi-state grocery program. The distribution investigation was launched alongside a routine allergen label review. Testing detected Salmonella in unopened packages. No illnesses have been reported.', 'Testing detected Salmonella'],
+    ['Meadow Valley Garden Soup', 'The supplier sold the product in the usual stores across the region through its regular grocery contracts during spring. Small pieces of hard blue plastic were found in the soup. No injuries have been reported.', 'hard blue plastic'],
+    ['Pine Orchard Trail Mix', 'Internal testing confirmed the seasoning in the first pouch contains undeclared wheat. A second production line contained undeclared peanuts in the granola pouch. Distribution was limited to the northwest temperate region.', ['undeclared wheat', 'undeclared peanuts']],
+    ['Sunset River Noodles', 'The label normally says this product contains milk. Stores followed ordinary handling rules for two months. Testing detected fragments of glass in the affected batch. No injuries have been reported.', 'fragments of glass', ['contains milk']],
+    ['Highland Grove Wafers', 'One lot may contain undeclared sesame where the boxes came from a temporary line during a stock and storage check with all distributors, while tests detected undeclared peanuts in another lot after a separate packaging review.', ['may contain undeclared sesame', 'detected undeclared peanuts']],
+    ['Silver Brook Soup', RECALL_CONTEXT.repeat(2) + 'No Salmonella was detected in the first lot. A second lot may be contaminated with Listeria. No illnesses have been reported.', 'may be contaminated with Listeria', ['Salmonella', 'No illnesses']],
+    ['Deep Lake Crackers', RECALL_CONTEXT.repeat(2) + 'The possible presence of undeclared milk was reported in one lot. A different lot contained undeclared wheat in the topping after the distributor mailed a revised product label.', ['possible presence of undeclared milk', 'undeclared wheat']],
+].map(([product, summary, hazard, excluded = []], i) => ({
+    ...RECALL, id: `itm_crawl_hazard_${i}`, identity: `F-${String(i + 10).padStart(4, '0')}-2027`, change_seq: i + 3,
     title: 'Large pack: ' + product + ' with four wrapped portions and a long label about weight, size and style',
-    summary, product, hazard,
+    summary, product, hazards: [].concat(hazard), excluded,
 }));
 const recipe = (slug, title, reviewed = true) => ({
     id: `lib_${slug}`, slug, title, theme: 'a one-pot dinner for four', serves: 4, minutes: 25,
@@ -49,7 +56,8 @@ async function insertRecipe(t, r) {
 const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/markdown["']|<link\b[^>]*type=["']text\/markdown["'][^>]*rel=["']alternate["']/i.test(html);
 
 (async () => {
-    const source = { async listItems() { return { items: [RECALL, LONG_RECALL, ...HAZARD_CASES], next_after: 6, more: false, sources: {} }; } };
+    const items = [RECALL, LONG_RECALL, ...HAZARD_CASES];
+    const source = { async listItems() { return { items, next_after: items.length, more: false, sources: {} }; } };
     const t = await boot({ recallSource: source });
     try {
         await t.ctx.recalls.pull();
@@ -196,17 +204,19 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             assert.strictEqual((await t.get('/recalls/F-9999-2027.md')).status, 404, 'missing recall has no twin');
         });
 
-        await check('long sourced reasons keep the identifiable product and hazard in all bounded public summaries', async () => {
-            const doc = require('linkedom').parseHTML;
-            const full = (await t.get('/llms-full.txt')).text;
-            for (const row of HAZARD_CASES) {
+        const fullHazards = (await t.get('/llms-full.txt')).text;
+        for (const row of HAZARD_CASES) {
+            await check(`bounded public summaries keep the product and sourced hazards: ${row.product}`, async () => {
+                const doc = require('linkedom').parseHTML;
+                const full = fullHazards;
                 const path = `/recalls/${row.identity}`;
                 const { status, text } = await t.get(path);
                 assert.strictEqual(status, 200, path);
                 const { document } = doc(text);
                 const summary = document.querySelector('meta[name=description]').content;
                 assert.ok(summary.length <= 160, `${path} summary is ${summary.length} characters`);
-                for (const fact of [row.identity, row.product, row.hazard]) assert.ok(summary.includes(fact), `${path} missing "${fact}": ${summary}`);
+                for (const fact of [row.identity, row.product, ...row.hazards]) assert.ok(summary.includes(fact), `${path} missing "${fact}": ${summary}`);
+                for (const fact of row.excluded) assert.ok(!summary.includes(fact), `${path} must not confuse ${fact} with a confirmed hazard: ${summary}`);
                 for (const selector of ['meta[property="og:description"]', 'meta[name="twitter:description"]']) {
                     assert.strictEqual(document.querySelector(selector).content, summary, path + ' ' + selector);
                 }
@@ -217,8 +227,8 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
                 assert.ok(rowAt >= 0 && lines.slice(rowAt + 1, rowAt + 6).includes(summary), path + ' paired catalog description');
                 const why = [...document.querySelectorAll('main h2')].find(h => h.textContent === 'Why it was recalled');
                 assert.strictEqual(why?.nextElementSibling?.textContent, row.summary.trim(), path + ' keeps full reason visible');
-            }
-        });
+            });
+        }
 
         await check('nested, indexed and repeated query keys keep actual HTML twin eligibility and view', async () => {
             const cases = [
