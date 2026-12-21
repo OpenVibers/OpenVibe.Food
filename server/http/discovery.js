@@ -77,11 +77,16 @@ function createDiscoveryRoutes(ctx) {
         }));
     });
 
-    const allEntries = async () => ({
-        baseUrl: site, updated: siteUpdated(),
-        recalls: ctx.recalls ? await ctx.recalls.indexed() : [],
-        recipes: ctx.library ? await ctx.library.reviewed() : [],
-    });
+    const allEntries = async () => {
+        // Each source is optional: a failed recall or recipe lookup leaves the static pages, foods, boxes and the
+        // other healthy source available instead of turning /sitemap.xml and /llms-full.txt into a 500.
+        const safe = async (fn) => { try { return await fn(); } catch { return []; } };
+        const [recalls, recipes] = await Promise.all([
+            ctx.recalls ? safe(() => ctx.recalls.indexed()) : [],
+            ctx.library ? safe(() => ctx.library.reviewed()) : [],
+        ]);
+        return { baseUrl: site, updated: siteUpdated(), recalls, recipes };
+    };
 
     r.get('/llms-full.txt', (_req, res, next) => {
         void (async () => {

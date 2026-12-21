@@ -1,11 +1,13 @@
 'use strict';
 // The Markdown twins of OpenVibe.Food's public pages (openvibe-shared/agent-layer): the home, food near you,
-// the meal planner, the food list and one food, delivery, the recipe library, recalls and the update log.
+// the meal planner, the food list and one food, delivery, food boxes and one box, the recipe library, recalls
+// and one recall, and the update log.
 //
 // A twin is the page's own render: the page router answers the request in-process, signed out, so a twin cannot
 // drift from the page a browser gets and never carries a signed-in person's view. A page that needs a person (a
-// saved plan, a shared plan, a pantry), a missing food or a non-public page answers nothing and has no twin.
-const TWIN_PATH_RE = /^\/(?:near|plan|foods(?:\/[^/]+)?|delivery|recipes|recipes\/library(?:\/[^/]+)?|recalls|updates)?$/;
+// saved plan, a shared plan, a pantry), a missing food, a noindex view or a non-public page answers nothing and
+// has no twin.
+const TWIN_PATH_RE = /^\/(?:near|plan|foods(?:\/[^/]+)?|delivery|boxes(?:\/[^/]+)?|recipes|recipes\/library(?:\/[^/]+)?|recalls(?:\/[^/]+)?|updates)?$/;
 
 /** A request as an anonymous browser makes it: no session, no cookies. */
 function anonymousRequest(path, query, host) {
@@ -62,10 +64,13 @@ function createAgentPages({ router, host }) {
             const timer = setTimeout(finish, 10000);
             if (timer.unref) timer.unref();
         });
-        // A page that needs a person, a missing food or a page that is not public has no twin.
+        // A page that needs a person, a missing page, a noindex view (a filter/comparison/query variant) or a page
+        // that does not advertise its Markdown alternate has no twin.
         if (res.statusCode !== 200 || res.body == null) return null;
         const html = Buffer.isBuffer(res.body) ? res.body.toString('utf8') : String(res.body);
         if (!/^text\/html/i.test(String(res.headers['Content-Type'] || ''))) return null;
+        const link = res.headers.Link || res.headers.link || '';
+        if (!/rel="alternate"/.test(String(link))) return null;
         return { html };
     }
 

@@ -6,10 +6,57 @@
  */
 const { describe } = require('openvibe-shared/seo-types');
 const foods = require('./food/foods');
+const boxes = require('./food/boxes');
 
 const SITE = 'food';
 const DEFAULT_BASE = 'https://openvibe.food';
 const baseOf = (baseUrl) => String(baseUrl || DEFAULT_BASE).replace(/\/+$/, '') || DEFAULT_BASE;
+const money = (n) => `$${Number(n).toFixed(2)}`;
+const cleanText = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max).trim();
+const fitText = (s, max) => String(s).length <= max ? s : `${String(s).slice(0, Math.max(1, max - 1)).replace(/\s+\S*$/, '')}…`;
+
+/** The data a food page has always shown, kept in its one-sentence crawler answer. */
+function foodAnswer(f) {
+    const price = f.price != null
+        ? `costs ${money(f.price)} to ${money(f.price_max == null ? f.price : f.price_max)} a pack`
+        : 'has no typical price listed';
+    const serving = f.cost_per_serving != null ? `, or ${money(f.cost_per_serving)} a serving` : '';
+    return fitText(`${f.name} ${price}${serving}. See the facts for one serving and 100 g.`, 160);
+}
+
+/** One food box's own stated price and product name, without making a missing price up. */
+function boxAnswer(b) {
+    const price = b.price ? boxes.priceLine(b.price) : null;
+    const line = price ? `Cost: ${price}.` : (b.unreadable ? 'Prices are not listed.' : 'Check its plans for prices.');
+    return fitText(`${b.name} food box. ${line} See plans and diets.`, 160);
+}
+
+/** A checked recipe's own cost, time and servings. */
+function recipeAnswer(x) {
+    const meta = [
+        x.serves ? `Serves ${x.serves}` : null,
+        x.minutes ? `About ${x.minutes} min` : null,
+        x.cost != null ? `${money(x.cost)}${x.cost_partial ? '+' : ''} to buy` : null,
+    ].filter(Boolean).join(' · ');
+    const tail = '. A budget recipe from the food list.';
+    const suffix = meta ? `: ${meta}` : '';
+    const title = fitText(cleanText(x.title || 'Recipe', 120), Math.max(12, 160 - suffix.length - tail.length));
+    return fitText(`${title}${suffix}${tail}`, 160);
+}
+
+/** A recall's product name and reason, in plain sentences that keep their actual words. */
+function recallTitle(x) {
+    return `Recall: ${cleanText((x && (x.product || x.recall_number)) || 'Food recall', 100)}`;
+}
+function recallAnswer(x) {
+    const product = cleanText((x && (x.product || x.recall_number)) || 'a food', 100).replace(/_/g, ' ');
+    const reason = cleanText((x && x.reason) || '', 120).replace(/_/g, ' ').replace(/[.!?]+$/, '');
+    if (!reason) return fitText(`FDA recall for ${product}.`, 160);
+    const head = `FDA recall for ${product}. It was recalled for: `;
+    const room = 160 - head.length - 1;
+    if (room >= 8) return `${head}${fitText(reason, room)}.`;
+    return fitText(`FDA recall for ${product}. Reason: ${reason}.`, 160);
+}
 
 const STATIC_INPUTS = Object.freeze({
     home: Object.freeze({
@@ -56,37 +103,47 @@ const STATIC_INPUTS = Object.freeze({
 
 const BY_PATH = Object.freeze(Object.fromEntries(Object.values(STATIC_INPUTS).map((input) => [input.path, input])));
 
-function build(input, baseUrl = DEFAULT_BASE, title = input.title, robots = 'index, follow') {
+function build(input, baseUrl = DEFAULT_BASE, title = input.title, robots = 'index, follow', answer = null) {
     const siteUrl = baseOf(baseUrl);
-    const withSite = { ...input, title: title || input.title, answer: input.answer, robots, siteUrl };
+    const withSite = { ...input, title: title || input.title, answer: answer == null ? input.answer : answer, robots, siteUrl };
     if (input.type === 'home') withSite.searchUrl = `${siteUrl}/near?q={q}`;
     const page = describe({ ...withSite, site: SITE });
     return { ...page, robots, indexable: robots.startsWith('index') };
 }
 
-function dynamicInput(pathname, title) {
+function dynamicInput(pathname, title, answer = null) {
     let m = /^\/foods\/([^/]+)$/.exec(pathname);
-    if (m) return { type: 'item', path: pathname, title: title || 'Food', answer: 'See nutrition per serving and per 100 g, typical prices and meal ideas for this food.' };
+    if (m) {
+        const f = foods.getFood(m[1]);
+        return { type: 'item', path: pathname, title: title || (f && f.name) || 'Food',
+            answer: answer == null ? (f ? foodAnswer(f) : 'See nutrition per serving and per 100 g, typical prices and meal ideas for this food.') : answer };
+    }
     m = /^\/boxes\/([^/]+)$/.exec(pathname);
-    if (m) return { type: 'item', path: pathname, title: title || 'Food box', answer: 'Read what this food box costs and what its plans include, from its own pages.' };
+    if (m) {
+        const b = boxes.get(m[1]);
+        return { type: 'item', path: pathname, title: title || (b && b.name) || 'Food box',
+            answer: answer == null ? (b ? boxAnswer(b) : 'Read what this food box costs and what its plans include, from its own pages.') : answer };
+    }
     m = /^\/recalls\/([^/]+)$/.exec(pathname);
-    if (m) return { type: 'item', path: pathname, title: title || 'Food recall', answer: 'Read the FDA food recall report for this product: what was recalled, why, and where it was sold.' };
+    if (m) return { type: 'item', path: pathname, title: title || 'Food recall',
+        answer: answer == null ? 'Read the FDA food recall report for this product: what was recalled, why, and where it was sold.' : answer };
     m = /^\/recipes\/library\/([^/]+)$/.exec(pathname);
-    if (m) return { type: 'item', path: pathname, title: title || 'Recipe', answer: 'A budget recipe from our food list: ingredients, steps, what to buy and its typical cost.' };
+    if (m) return { type: 'item', path: pathname, title: title || 'Recipe',
+        answer: answer == null ? 'A budget recipe from our food list: ingredients, steps, what to buy and its typical cost.' : answer };
     return null;
 }
 
 /** Describe one page path (query already stripped by the caller). Unknown public paths fall back to a plain item. */
-function describePage({ path = '/', baseUrl = DEFAULT_BASE, title = null, robots = 'index, follow' } = {}) {
+function describePage({ path = '/', baseUrl = DEFAULT_BASE, title = null, robots = 'index, follow', answer = null } = {}) {
     const pathname = (String(path || '/').split('?')[0] || '/').replace(/\/+$/, '') || '/';
     const staticInput = BY_PATH[pathname];
-    if (staticInput) return build(staticInput, baseUrl, title || staticInput.title, robots);
-    const dynamic = dynamicInput(pathname, title);
-    if (dynamic) return build(dynamic, baseUrl, title || dynamic.title, robots);
+    if (staticInput) return build(staticInput, baseUrl, title || staticInput.title, robots, answer);
+    const dynamic = dynamicInput(pathname, title, answer);
+    if (dynamic) return build(dynamic, baseUrl, title || dynamic.title, robots, answer);
     return build({
         type: 'item', path: pathname, title: title || 'OpenVibe.Food',
         answer: 'Find food help, budget meals and grocery prices on OpenVibe.Food.',
-    }, baseUrl, title || 'OpenVibe.Food', robots);
+    }, baseUrl, title || 'OpenVibe.Food', robots, answer);
 }
 
 const STATIC_ORDER = Object.freeze([
@@ -113,20 +170,30 @@ function entries({ baseUrl = DEFAULT_BASE, updated = null, recalls = [], recipes
             hints: { changefreq: 'monthly', priority: 0.5 }, lastmod: updated,
         });
     }
-    for (const x of recalls || []) {
-        const path = `/recalls/${x.recall_number}`;
+    // Every food box's own page is indexable (the comparison and query views are not), so it belongs in the sitemap
+    // and llms-full too; it carries its own stated price instead of hiding behind the list page.
+    for (const b of boxes.BOXES) {
         out.push({
-            path, page: describePage({ path, baseUrl: base, title: `Recall: ${String(x.product || x.recall_number).slice(0, 70)}` }),
-            hints: { changefreq: 'weekly', priority: 0.6 },
-            lastmod: x.reported_on ? String(x.reported_on).slice(0, 10) : null,
+            path: `/boxes/${b.slug}`, page: describePage({ path: `/boxes/${b.slug}`, baseUrl: base, title: b.name }),
+            hints: { changefreq: 'monthly', priority: 0.5 }, lastmod: updated,
         });
     }
+    // Checked recipes come before the recall history so a long list of recalls can never crowd them out of the
+    // bounded llms-full.txt; recalls follow with their own report date.
     for (const x of recipes || []) {
         const path = `/recipes/library/${x.slug}`;
         out.push({
-            path, page: describePage({ path, baseUrl: base, title: x.title }),
+            path, page: describePage({ path, baseUrl: base, title: x.title, answer: recipeAnswer(x) }),
             hints: { changefreq: 'monthly', priority: 0.6 },
             lastmod: x.reviewed_at || x.created_at ? String(x.reviewed_at || x.created_at).slice(0, 10) : null,
+        });
+    }
+    for (const x of recalls || []) {
+        const path = `/recalls/${x.recall_number}`;
+        out.push({
+            path, page: describePage({ path, baseUrl: base, title: recallTitle(x), answer: recallAnswer(x) }),
+            hints: { changefreq: 'weekly', priority: 0.6 },
+            lastmod: x.reported_on ? String(x.reported_on).slice(0, 10) : null,
         });
     }
     return out;
@@ -145,4 +212,4 @@ function llmsPages(opts = {}) {
     return entries(opts).map(({ page }) => ({ url: page.url, title: page.title, text: page.answer }));
 }
 
-module.exports = { SITE, DEFAULT_BASE, STATIC_INPUTS, describePage, entries, sitemapEntries, llmsPages };
+module.exports = { SITE, DEFAULT_BASE, STATIC_INPUTS, describePage, entries, sitemapEntries, llmsPages, foodAnswer, boxAnswer, recipeAnswer, recallTitle, recallAnswer };

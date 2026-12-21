@@ -249,6 +249,7 @@ async function createApp(opts = {}) {
         require('openvibe-shared/agent-layer').mount(agentRouter, {
             descriptor: require('./agent-descriptor'),
             render: require('./agent-pages').createAgentPages({ router: pageRoutes, host: new URL(config.baseUrl).hostname }).renderPublicPage,
+            auto: false,   // renderPublicPage is the one twin list; a noindex or non-public page never gets a fallback twin
         });
         app.use((req, res, next) => {
             // The manifest exactly: the rest of /.well-known/ belongs to the app.

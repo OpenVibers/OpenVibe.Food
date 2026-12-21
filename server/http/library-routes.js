@@ -17,6 +17,7 @@ const glyphs = require('openvibe-shared/glyphs');
 const { html, raw, notice, time } = require('../render/html');
 const { sameOrigin } = require('./principal');
 const { COST_NOTE } = require('../food/recipes');
+const seoPages = require('../seo-pages');
 
 const PER_PAGE = 24;
 const money = (n) => (n == null ? '—' : `$${Number(n).toFixed(2)}`);
@@ -82,6 +83,7 @@ ${pages > 1 ? html`<nav class="pager" aria-label="Pages">${pageNo > 1 ? html`<a 
         }] : [];
         page(req, res, {
             title: x.title, index: Boolean(x.reviewed && x.status === 'published'), localStyles: ['css/recipes.css'], styles: [showcase.STYLESHEET, 'kit.css'], jsonLd,
+            answer: seoPages.recipeAnswer(x),
             description: `${x.title}: ${meta(x)}. A budget recipe from OpenVibe.Food's food list, written by AI.`,
             crumbs: [{ label: 'Recipe library', href: '/recipes/library' }, { label: x.title }],
             body: html`<article class="recipe lib-recipe">

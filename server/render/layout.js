@@ -65,10 +65,11 @@ function renderPage(o) {
     const pathname = pathNow.split('?')[0] || '/';
     const loginNext = encodeURIComponent(pathNow);
     const described = o.described !== undefined ? o.described
-        : (o.index && o.status !== 404 ? seoPages.describePage({ path: pathname, baseUrl: o.config.baseUrl, title: o.title }) : null);
+        : (o.index && o.status !== 404 ? seoPages.describePage({ path: pathname, baseUrl: o.config.baseUrl, title: o.title, answer: o.answer }) : null);
     const canonical = described ? described.url : `${o.config.baseUrl}${pathNow.split('?')[0]}`;
-    // A public page names its Markdown twin (openvibe-shared/agent-layer); a signed-in page and a 404 do not.
-    const hasTwin = TWIN_PATH_RE.test(pathname) && o.status !== 404;
+    // A public page names its Markdown twin (openvibe-shared/agent-layer) only when it is indexable and the twin path
+    // exists; a noindex page (a filter/comparison/query view), a signed-in page and a 404 name none.
+    const hasTwin = Boolean(described && described.linkHeader) && TWIN_PATH_RE.test(pathname) && o.status !== 404;
     const nav = {
         service: 'food',
         apiBase: NETWORK_URL,
@@ -144,9 +145,10 @@ function send(res, status, o) {
     const personal = o.viewer && o.viewer.kind === 'user';
     if (!res.get('Cache-Control')) res.set('Cache-Control', !personal && o.cache ? o.cache : cache.htmlHeaders({ private: true }));
     res.set('Vary', 'Cookie');
-    const described = o.index && status !== 404
-        ? seoPages.describePage({ path: (o.path || '/').split('?')[0] || '/', baseUrl: o.config.baseUrl, title: o.title })
-        : null;
+    const described = o.described !== undefined ? o.described
+        : (o.index && status !== 404
+            ? seoPages.describePage({ path: (o.path || '/').split('?')[0] || '/', baseUrl: o.config.baseUrl, title: o.title, answer: o.answer })
+            : null);
     // The described page's Link header names its Markdown twin and llms.txt; the link-header middleware keeps it.
     if (described && described.linkHeader) res.set('Link', described.linkHeader);
     res.status(status).type('html').send(renderPage({ ...o, status, described }));
