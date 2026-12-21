@@ -16,6 +16,7 @@ const appIcon = require('openvibe-shared/app-icon');
 const frame = require('openvibe-shared/frame');
 const shell = require('openvibe-shared/shell');
 const seo = require('openvibe-shared/seo');
+const { linkHeaderTags } = require('openvibe-shared/agent-layer');
 const cache = require('openvibe-shared/cache-policy');
 const { html, raw, esc } = require('./html');
 const { foldBlock } = require('./short');
@@ -38,6 +39,24 @@ const NAV = [
     { label: 'Food list', href: '/foods', more: true },
     { label: 'Delivery', href: '/delivery', more: true },
 ];
+
+
+/** The Markdown twin links for this page view, including its query (without ?format=markdown). */
+function twinLinksFor(o, described, status) {
+    const personal = o.viewer && o.viewer.kind === 'user';
+    const allowed = o.twin !== undefined ? Boolean(o.twin) : Boolean(o.index);
+    if (personal || status === 404 || !allowed) return null;
+    const raw = String(o.path || '/');
+    const qi = raw.indexOf('?');
+    const rawPath = qi >= 0 ? raw.slice(0, qi) : raw;
+    const rawQuery = qi >= 0 ? raw.slice(qi + 1) : '';
+    const pathname = rawPath.replace(/\/+$/, '') || '/';
+    if (!TWIN_PATH_RE.test(pathname)) return null;
+    const query = rawQuery.split('&').filter(Boolean).filter((part) => part.split('=')[0] !== 'format').join('&');
+    const base = String(o.config.baseUrl).replace(/\/+$/, '');
+    const baseUrl = described ? described.url : `${base}${pathname === '/' ? '/' : pathname}`;
+    return linkHeaderTags(`${baseUrl}${query ? `?${query}` : ''}`, '/llms.txt');
+}
 
 const hashes = new Map();
 function assetVersion(rel) {
@@ -67,9 +86,11 @@ function renderPage(o) {
     const described = o.described !== undefined ? o.described
         : (o.index && o.status !== 404 ? seoPages.describePage({ path: pathname, baseUrl: o.config.baseUrl, title: o.title, answer: o.answer }) : null);
     const canonical = described ? described.url : `${o.config.baseUrl}${pathNow.split('?')[0]}`;
-    // A public page names its Markdown twin (openvibe-shared/agent-layer) only when it is indexable and the twin path
-    // exists; a noindex page (a filter/comparison/query view), a signed-in page and a 404 name none.
-    const hasTwin = Boolean(described && described.linkHeader) && TWIN_PATH_RE.test(pathname) && o.status !== 404;
+    // A public page names its Markdown twin when its route allows a public twin (indexable by default; the
+    // public noindex recipe pages opt in) and the twin path exists. A signed-in page, a 404 and excluded views
+    // (comparisons, filters, incomplete recalls) name none. The links include the view's query, not ?format.
+    const status = o.status || 200;
+    const twinLinks = o.twinLinks !== undefined ? o.twinLinks : twinLinksFor(o, described, status);
     const nav = {
         service: 'food',
         apiBase: NETWORK_URL,
@@ -92,6 +113,7 @@ function renderPage(o) {
         : '';
     const scripts = (o.scripts || []).map((rel) => html`<script src="${asset(rel)}" defer></script>`);
     const headLines = [
+        twinLinks ? twinLinks.head : '',
         `<meta name="referrer" content="${o.noReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}">`,
         appIcon.headTags({ site: 'food' }),
         seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: 'OpenVibe.Food: new recipes' }),
@@ -112,7 +134,7 @@ function renderPage(o) {
         siteName: SITE_NAME,
         description: described ? described.answer : (o.description || `${SITE_NAME} — ${TAGLINE}`),
         canonical,
-        agentLayer: hasTwin,
+        agentLayer: false,
         llms: '/llms.txt',
         robots: described ? described.robots : (o.index ? 'index, follow' : 'noindex, nofollow'),
         jsonLd: [...(described ? described.jsonLd : []), ...(o.jsonLd || []).filter(Boolean)],
@@ -149,9 +171,10 @@ function send(res, status, o) {
         : (o.index && status !== 404
             ? seoPages.describePage({ path: (o.path || '/').split('?')[0] || '/', baseUrl: o.config.baseUrl, title: o.title, answer: o.answer })
             : null);
-    // The described page's Link header names its Markdown twin and llms.txt; the link-header middleware keeps it.
-    if (described && described.linkHeader) res.set('Link', described.linkHeader);
-    res.status(status).type('html').send(renderPage({ ...o, status, described }));
+    const twinLinks = o.twinLinks !== undefined ? o.twinLinks : twinLinksFor(o, described, status);
+    // The Link header names the same Markdown twin and llms.txt as the page head.
+    if (twinLinks && twinLinks.header) res.set('Link', twinLinks.header);
+    res.status(status).type('html').send(renderPage({ ...o, status, described, twinLinks }));
 }
 
 module.exports = { renderPage, send, asset, assetVersion, setRelease, SITE_NAME, NETWORK_URL, NAV, raw, html };

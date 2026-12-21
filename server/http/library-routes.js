@@ -52,7 +52,7 @@ function mountLibrary(r, { ctx, page, config, signedIn, express }) {
         const { total, recipes } = await lib.list({ limit: PER_PAGE, offset: (pageNo - 1) * PER_PAGE, staff });
         const pages = Math.max(1, Math.ceil(total / PER_PAGE));
         page(req, res, {
-            title: 'Recipe library', index: false, localStyles: ['css/recipes.css'], styles: [showcase.STYLESHEET],
+            title: 'Recipe library', index: false, twin: true, localStyles: ['css/recipes.css'], styles: [showcase.STYLESHEET],
             description: 'Budget recipes written by AI from OpenVibe.Food\'s food list, each with what to buy and its typical cost.',
             crumbs: [{ label: 'Recipe ideas', href: '/recipes' }, { label: 'Library' }],
             body: html`<h1>Recipe library</h1>
@@ -82,7 +82,7 @@ ${pages > 1 ? html`<nav class="pager" aria-label="Pages">${pageNo > 1 ? html`<a 
             author: { '@type': 'Organization', name: 'OpenVibe.Food' }, datePublished: x.created_at,
         }] : [];
         page(req, res, {
-            title: x.title, index: Boolean(x.reviewed && x.status === 'published'), localStyles: ['css/recipes.css'], styles: [showcase.STYLESHEET, 'kit.css'], jsonLd,
+            title: x.title, index: Boolean(x.reviewed && x.status === 'published'), twin: true, localStyles: ['css/recipes.css'], styles: [showcase.STYLESHEET, 'kit.css'], jsonLd,
             answer: seoPages.recipeAnswer(x),
             description: `${x.title}: ${meta(x)}. A budget recipe from OpenVibe.Food's food list, written by AI.`,
             crumbs: [{ label: 'Recipe library', href: '/recipes/library' }, { label: x.title }],

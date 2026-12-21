@@ -18,6 +18,11 @@ const RECALL = {
     fields: { recalling_firm: 'Firm 1', classification: 'Class II', status: 'Ongoing', state: 'OH', distribution_pattern: 'KY, OH', voluntary_mandated: 'Voluntary: Firm initiated', recall_initiation_date: '20261001', report_date: '20261014' },
     revision: 1, provenance: { retrieved_at: '2026-10-22T10:00:00.000Z' }, removed: null, change_seq: 1,
 };
+const LONG_RECALL = {
+    ...RECALL, id: 'itm_crawl_3', identity: 'F-0003-2027', change_seq: 2,
+    title: 'A very long recall product name with many descriptive words detailing the frozen meal packaging and sizes and lot codes and distribution across many states in the country and more words',
+    summary: 'Undeclared milk, egg, wheat and soy.',
+};
 const recipe = (slug, title, reviewed = true) => ({
     id: `lib_${slug}`, slug, title, theme: 'a one-pot dinner for four', serves: 4, minutes: 25,
     ingredients: [{ name: 'Rice', amount: '2 cups', food: 'white-rice' }], steps: ['Cook it.'], notes: null,
@@ -33,7 +38,7 @@ async function insertRecipe(t, r) {
 const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/markdown["']|<link\b[^>]*type=["']text\/markdown["'][^>]*rel=["']alternate["']/i.test(html);
 
 (async () => {
-    const source = { async listItems() { return { items: [RECALL], next_after: 1, more: false, sources: {} }; } };
+    const source = { async listItems() { return { items: [RECALL, LONG_RECALL], next_after: 2, more: false, sources: {} }; } };
     const t = await boot({ recallSource: source });
     try {
         await t.ctx.recalls.pull();
@@ -65,6 +70,7 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             assert.ok(!full.text.includes('/recipes/library/draft-stew'), 'llms-full omits unreviewed recipes');
             assert.ok(map.text.includes('/recalls/F-0001-2027</loc>'), 'complete recall is in the sitemap');
             assert.ok(full.text.includes('Frozen pepperoni pizza 1') && full.text.includes('Undeclared milk (1)'), 'llms-full keeps the recall product name and reason');
+            assert.ok(full.text.includes('A very long recall product name') && full.text.includes('Undeclared milk, egg, wheat and soy.'), 'llms-full keeps a long recall name and its actual reason');
             assert.ok(!map.text.includes('/recalls/F-0002-2027</loc>'), 'incomplete recall is not in the sitemap');
             assert.ok(!full.text.includes('/recalls/F-0002-2027'), 'llms-full omits incomplete recalls');
             for (const excluded of ['/boxes/compare</loc>', '/boxes/everyplate?people=4</loc>', '/recalls?class=Class+II</loc>']) {
@@ -73,7 +79,7 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
         });
 
         await check('box and recall HTML, Link headers and Markdown twins agree for eligible and excluded pages', async () => {
-            const eligible = ['/boxes', '/boxes/everyplate', '/recalls', '/recalls/F-0001-2027', '/foods/canned-beans', '/recipes/library/beans-and-rice'];
+            const eligible = ['/boxes', '/boxes/everyplate', '/recalls', '/recalls/F-0001-2027', '/foods/canned-beans', '/recipes/library/beans-and-rice', '/recipes', '/recipes/library', '/recipes/library/draft-stew'];
             for (const p of eligible) {
                 const html = await t.get(p);
                 assert.strictEqual(html.status, 200, `${p} HTML`);
@@ -94,11 +100,27 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
                 assert.strictEqual(accept.status, 200, `${p} Accept markdown`);
                 assert.match(accept.headers.get('content-type') || '', /^text\/markdown/);
             }
+            for (const p of ['/recipes', '/recipes/library', '/recipes/library/draft-stew']) {
+                const html = await t.get(p);
+                assert.match(html.text, /<meta name="robots" content="noindex/, `${p} stays noindex`);
+            }
+            const libraryLine = (await t.get('/llms.txt')).text.split('\n').find((line) => line.includes('/recipes/library'));
+            assert.ok(libraryLine && libraryLine.includes('https://openvibe.food/recipes/library.md'), 'llms.txt names the working Library twin');
+            assert.strictEqual((await t.get('/recipes/library.md')).status, 200, 'the Library twin llms.txt advertises works');
             // Eligible query twins keep the filtered page while excluded/noindex query views have no alternate or twin.
+            const kindHtml = await t.get('/boxes?kind=meat');
+            const kindAlt = /<link\b[^>]*rel="alternate"[^>]*type="text\/markdown"[^>]*href="([^"]+)"/.exec(kindHtml.text);
+            assert.strictEqual(kindAlt && kindAlt[1], 'https://openvibe.food/boxes.md?kind=meat', 'filtered box HTML names the filtered twin');
+            assert.match(kindHtml.headers.get('link') || '', /<https:\/\/openvibe\.food\/boxes\.md\?kind=meat>; rel="alternate"; type="text\/markdown"/, 'filtered box HTTP Link names the filtered view');
             const kindTwin = await t.get('/boxes.md?kind=meat');
             assert.strictEqual(kindTwin.status, 200);
-            assert.ok(kindTwin.text.includes('ButcherBox'));
-            const excluded = ['/boxes/compare', '/boxes/everyplate?people=4&meals=3', '/recalls?class=Class+II', '/recalls/F-0002-2027'];
+            assert.ok(kindTwin.text.includes('ButcherBox') && !kindTwin.text.includes('EveryPlate'), 'filtered twin renders the filtered view');
+            const slash = await t.get('/boxes/everyplate/');
+            assert.strictEqual(slash.status, 200);
+            assert.ok(hasAlt(slash.text), 'trailing-slash box HTML keeps its alternate');
+            assert.match(slash.headers.get('link') || '', /<https:\/\/openvibe\.food\/boxes\/everyplate\.md>; rel="alternate"/, 'trailing-slash box Link matches the alternate');
+            assert.strictEqual((await t.get('/boxes/everyplate.md')).status, 200, 'box twin works');
+            const excluded = ['/boxes/compare', '/boxes/everyplate?people=4&meals=3', '/boxes?diet=keto', '/boxes?q=coffee', '/recalls?class=Class+II', '/recalls/F-0002-2027'];
             for (const p of excluded) {
                 const html = await t.get(p);
                 assert.ok(!hasAlt(html.text), `${p} does not advertise a Markdown alternate`);
@@ -111,6 +133,14 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
                 const accept = await t.get(p, { headers: { accept: 'text/markdown' } });
                 assert.match(accept.headers.get('content-type') || '', /^text\/html/);
             }
+            const longRecall = await t.get('/recalls/F-0003-2027');
+            assert.strictEqual(longRecall.status, 200);
+            const desc = /<meta name="description" content="([^"]*)"/.exec(longRecall.text)[1];
+            assert.ok(desc.length <= 160, `recall meta description fits: ${desc.length}`);
+            assert.ok(desc.includes('A very long recall product name') && desc.includes('Undeclared milk, egg, wheat and soy.'), 'long recall meta description keeps both product and reason');
+            assert.ok(longRecall.text.includes(`<meta property="og:description" content="${desc}">`), 'OG description keeps both');
+            assert.ok(longRecall.text.includes(`<meta name="twitter:description" content="${desc}">`), 'Twitter description keeps both');
+            assert.ok((await t.get('/llms-full.txt')).text.includes(desc), 'llms-full keeps the same recall summary');
             assert.strictEqual((await t.get('/boxes/nope.md')).status, 404, 'missing box has no twin');
             assert.strictEqual((await t.get('/recalls/F-9999-2027.md')).status, 404, 'missing recall has no twin');
         });

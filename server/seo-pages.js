@@ -49,13 +49,26 @@ function recallTitle(x) {
     return `Recall: ${cleanText((x && (x.product || x.recall_number)) || 'Food recall', 100)}`;
 }
 function recallAnswer(x) {
-    const product = cleanText((x && (x.product || x.recall_number)) || 'a food', 100).replace(/_/g, ' ');
-    const reason = cleanText((x && x.reason) || '', 120).replace(/_/g, ' ').replace(/[.!?]+$/, '');
+    const product = cleanText((x && (x.product || x.recall_number)) || 'a food', 240).replace(/_/g, ' ');
+    const reason = cleanText((x && x.reason) || '', 240).replace(/_/g, ' ').replace(/[.!?]+$/, '');
     if (!reason) return fitText(`FDA recall for ${product}.`, 160);
-    const head = `FDA recall for ${product}. It was recalled for: `;
-    const room = 160 - head.length - 1;
-    if (room >= 8) return `${head}${fitText(reason, room)}.`;
-    return fitText(`FDA recall for ${product}. Reason: ${reason}.`, 160);
+    const before = 'FDA recall for ';
+    const between = '. It was recalled for: ';
+    const after = '.';
+    const room = 160 - before.length - between.length - after.length;
+    let p = product;
+    let r = reason;
+    if (p.length + r.length > room) {
+        // Keep the actual reason visible too: reserve up to 60% of the room for it (bounded by its own
+        // length), and give the leftover to the product; a very long product is trimmed first.
+        let rBudget = Math.min(r.length, Math.max(20, Math.floor(room * 0.5)));
+        let pBudget = room - rBudget;
+        if (p.length <= pBudget) rBudget = room - p.length;
+        else if (r.length <= rBudget) pBudget = room - r.length;
+        p = fitText(p, Math.max(12, pBudget));
+        r = fitText(r, Math.max(12, room - p.length));
+    }
+    return `${before}${p}${between}${r}${after}`;
 }
 
 const STATIC_INPUTS = Object.freeze({
@@ -108,6 +121,15 @@ function build(input, baseUrl = DEFAULT_BASE, title = input.title, robots = 'ind
     const withSite = { ...input, title: title || input.title, answer: answer == null ? input.answer : answer, robots, siteUrl };
     if (input.type === 'home') withSite.searchUrl = `${siteUrl}/near?q={q}`;
     const page = describe({ ...withSite, site: SITE });
+    if (input.type === 'home') {
+        // Keep the shared Organization @id and sameAs, but its long prose alone is a sizeable part of the home
+        // HTML; the 16 KiB Brotli budget needs the short description and no disambiguation paragraph.
+        page.jsonLd = page.jsonLd.map((node) => {
+            if (!node || node['@type'] !== 'Organization') return node;
+            const { disambiguatingDescription: _disambiguating, ...rest } = node;
+            return { ...rest, description: 'OpenVibe is an open-source, community-run network of websites with one shared account.' };
+        });
+    }
     return { ...page, robots, indexable: robots.startsWith('index') };
 }
 
