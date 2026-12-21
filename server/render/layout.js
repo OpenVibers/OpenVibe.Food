@@ -174,6 +174,7 @@ function send(res, status, o) {
     const twinLinks = o.twinLinks !== undefined ? o.twinLinks : twinLinksFor(o, described, status);
     // The Link header names the same Markdown twin and llms.txt as the page head.
     if (twinLinks && twinLinks.header) res.set('Link', twinLinks.header);
+    if (!described || /noindex/i.test(String(described.robots || ''))) res.set('X-Robots-Tag', 'noindex, nofollow');
     res.status(status).type('html').send(renderPage({ ...o, status, described, twinLinks }));
 }
 

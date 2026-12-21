@@ -59,12 +59,10 @@ function recallAnswer(x) {
     let p = product;
     let r = reason;
     if (p.length + r.length > room) {
-        // Keep the actual reason visible too: reserve up to 60% of the room for it (bounded by its own
-        // length), and give the leftover to the product; a very long product is trimmed first.
-        let rBudget = Math.min(r.length, Math.max(20, Math.floor(room * 0.5)));
-        let pBudget = room - rBudget;
-        if (p.length <= pBudget) rBudget = room - p.length;
-        else if (r.length <= rBudget) pBudget = room - r.length;
+        // A reason's late words are the hazards (allergens, contamination), so keep the reason whole whenever
+        // it fits beside a useful product prefix; trim a long product first, not the tail of the reason.
+        const minProduct = 16;
+        const pBudget = Math.min(p.length, Math.max(minProduct, room - Math.min(r.length, room - minProduct)));
         p = fitText(p, Math.max(12, pBudget));
         r = fitText(r, Math.max(12, room - p.length));
     }

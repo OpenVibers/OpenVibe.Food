@@ -15,6 +15,7 @@
  * (helmet, SSO, legal pages, static assets, the API mount, the 404 and the error handler) stays the skeleton's.
  */
 const path = require('path');
+const { AsyncLocalStorage } = require('async_hooks');
 const express = require('express');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
@@ -246,9 +247,10 @@ async function createApp(opts = {}) {
     const pageRoutes = createPageRoutes(ctx);
     {
         const agentRouter = express.Router();
+        const twinContext = new AsyncLocalStorage();
         require('openvibe-shared/agent-layer').mount(agentRouter, {
             descriptor: require('./agent-descriptor'),
-            render: require('./agent-pages').createAgentPages({ router: pageRoutes, host: new URL(config.baseUrl).hostname }).renderPublicPage,
+            render: require('./agent-pages').createAgentPages({ router: pageRoutes, host: new URL(config.baseUrl).hostname, current: () => twinContext.getStore() }).renderPublicPage,
             auto: false,   // renderPublicPage is the one twin list; a noindex or non-public page never gets a fallback twin
         });
         app.use((req, res, next) => {
@@ -256,7 +258,9 @@ async function createApp(opts = {}) {
             if (req.path === '/.well-known/agent.json') return agentRouter(req, res, next);
             const p = String(req.path || '');
             if (p.endsWith('.md') || (req.query && req.query.format === 'markdown')
-                || req.accepts(['html', 'text/markdown']) === 'text/markdown') return agentRouter(req, res, next);
+                || req.accepts(['html', 'text/markdown']) === 'text/markdown') {
+                return twinContext.run({ res }, () => agentRouter(req, res, next));
+            }
             return next();
         });
     }

@@ -9,12 +9,24 @@
 // has no twin.
 const TWIN_PATH_RE = /^\/(?:near|plan|foods(?:\/[^/]+)?|delivery|boxes(?:\/[^/]+)?|recipes|recipes\/library(?:\/[^/]+)?|recalls(?:\/[^/]+)?|updates)?$/;
 
+/** Express parses a repeated query key into an array; mirror that for the in-process page render too. */
+function queryObject(query) {
+    const out = {};
+    if (!query) return out;
+    const entries = typeof query.entries === 'function' ? Array.from(query.entries()) : Object.entries(query);
+    for (const [k, v] of entries) {
+        if (Object.prototype.hasOwnProperty.call(out, k)) out[k] = Array.isArray(out[k]) ? [...out[k], v] : [out[k], v];
+        else out[k] = v;
+    }
+    return out;
+}
+
 /** A request as an anonymous browser makes it: no session, no cookies. */
 function anonymousRequest(path, query, host) {
     const search = query && query.toString() ? `?${query.toString()}` : '';
     const url = `${path}${search}`;
     return {
-        method: 'GET', url, originalUrl: url, path, params: {}, query: query ? Object.fromEntries(query) : {},
+        method: 'GET', url, originalUrl: url, path, params: {}, query: queryObject(query),
         headers: { accept: 'text/html', host }, cookies: {}, body: undefined, protocol: 'https', secure: true,
         ip: '127.0.0.1', ips: ['127.0.0.1'], hostname: host,
         get(name) { return this.headers[String(name || '').toLowerCase()] || ''; },
@@ -46,7 +58,7 @@ function captureResponse() {
     };
 }
 
-function createAgentPages({ router, host }) {
+function createAgentPages({ router, host, current = null }) {
     async function renderPublicPage(path, { query } = {}) {
         const p = String(path || '/').replace(/\/+$/, '') || '/';
         if (!TWIN_PATH_RE.test(p)) return null;
@@ -71,6 +83,10 @@ function createAgentPages({ router, host }) {
         if (!/^text\/html/i.test(String(res.headers['Content-Type'] || ''))) return null;
         const link = res.headers.Link || res.headers.link || '';
         if (!/rel="alternate"/.test(String(link))) return null;
+        const context = current && current();
+        if (context && context.res && /<meta\s+name=["']robots["']\s+content=["']\s*noindex/i.test(html)) {
+            context.res.set('X-Robots-Tag', 'noindex, nofollow');
+        }
         return { html };
     }
 

@@ -21,7 +21,7 @@ const RECALL = {
 const LONG_RECALL = {
     ...RECALL, id: 'itm_crawl_3', identity: 'F-0003-2027', change_seq: 2,
     title: 'A very long recall product name with many descriptive words detailing the frozen meal packaging and sizes and lot codes and distribution across many states in the country and more words',
-    summary: 'Undeclared milk, egg, wheat and soy.',
+    summary: 'Undeclared milk, egg, wheat, soy, sesame and peanuts; may contain traces of tree nuts.',
 };
 const recipe = (slug, title, reviewed = true) => ({
     id: `lib_${slug}`, slug, title, theme: 'a one-pot dinner for four', serves: 4, minutes: 25,
@@ -70,7 +70,7 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             assert.ok(!full.text.includes('/recipes/library/draft-stew'), 'llms-full omits unreviewed recipes');
             assert.ok(map.text.includes('/recalls/F-0001-2027</loc>'), 'complete recall is in the sitemap');
             assert.ok(full.text.includes('Frozen pepperoni pizza 1') && full.text.includes('Undeclared milk (1)'), 'llms-full keeps the recall product name and reason');
-            assert.ok(full.text.includes('A very long recall product name') && full.text.includes('Undeclared milk, egg, wheat and soy.'), 'llms-full keeps a long recall name and its actual reason');
+            assert.ok(full.text.includes('A very long recall product name') && full.text.includes('Undeclared milk, egg, wheat, soy, sesame and peanuts; may contain traces of tree nuts.'), 'llms-full keeps a long recall name and its actual reason');
             assert.ok(!map.text.includes('/recalls/F-0002-2027</loc>'), 'incomplete recall is not in the sitemap');
             assert.ok(!full.text.includes('/recalls/F-0002-2027'), 'llms-full omits incomplete recalls');
             for (const excluded of ['/boxes/compare</loc>', '/boxes/everyplate?people=4</loc>', '/recalls?class=Class+II</loc>']) {
@@ -103,7 +103,21 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             for (const p of ['/recipes', '/recipes/library', '/recipes/library/draft-stew']) {
                 const html = await t.get(p);
                 assert.match(html.text, /<meta name="robots" content="noindex/, `${p} stays noindex`);
+                assert.match(html.headers.get('x-robots-tag') || '', /noindex/, `${p} HTML carries noindex header`);
+                for (const [label, url, opts] of [
+                    ['named', `${p}.md`, {}],
+                    ['query', `${p}?format=markdown`, {}],
+                    ['accept', p, { headers: { accept: 'text/markdown' } }],
+                ]) {
+                    const got = await t.get(url, opts);
+                    const head = await t.get(url, { ...opts, method: 'HEAD' });
+                    assert.match(got.headers.get('x-robots-tag') || '', /noindex/, `${p} ${label} GET noindex header`);
+                    assert.match(head.headers.get('x-robots-tag') || '', /noindex/, `${p} ${label} HEAD noindex header`);
+                }
             }
+            const reviewedTwin = await t.get('/recipes/library/beans-and-rice.md');
+            assert.strictEqual(reviewedTwin.status, 200);
+            assert.ok(!/noindex/.test(reviewedTwin.headers.get('x-robots-tag') || ''), 'reviewed recipe twin stays indexable');
             const libraryLine = (await t.get('/llms.txt')).text.split('\n').find((line) => line.includes('/recipes/library'));
             assert.ok(libraryLine && libraryLine.includes('https://openvibe.food/recipes/library.md'), 'llms.txt names the working Library twin');
             assert.strictEqual((await t.get('/recipes/library.md')).status, 200, 'the Library twin llms.txt advertises works');
@@ -120,6 +134,32 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             assert.ok(hasAlt(slash.text), 'trailing-slash box HTML keeps its alternate');
             assert.match(slash.headers.get('link') || '', /<https:\/\/openvibe\.food\/boxes\/everyplate\.md>; rel="alternate"/, 'trailing-slash box Link matches the alternate');
             assert.strictEqual((await t.get('/boxes/everyplate.md')).status, 200, 'box twin works');
+            const slashKind = await t.get('/boxes/?kind=meat');
+            const slashKindAlt = /<link\b[^>]*rel="alternate"[^>]*type="text\/markdown"[^>]*href="([^"]+)"/.exec(slashKind.text);
+            assert.strictEqual((slashKindAlt && slashKindAlt[1].replace(/&amp;/g, '&')), 'https://openvibe.food/boxes.md?kind=meat', 'trailing-slash filtered box alternate');
+            const slashKindTwin = await t.get('/boxes.md?kind=meat');
+            assert.strictEqual(slashKindTwin.status, 200);
+            assert.ok(slashKindTwin.text.includes('ButcherBox') && !slashKindTwin.text.includes('EveryPlate'));
+            // Express parses repeated query keys as arrays; the twin render must parse them the same way.
+            for (const p of ['/boxes?kind=meat&kind=meat', '/boxes?kind=meat&kind=fish', '/boxes?q=coffee&q=tea']) {
+                const html = await t.get(p);
+                assert.strictEqual(html.status, 200, `${p} HTML`);
+                const alt = /<link\b[^>]*rel="alternate"[^>]*type="text\/markdown"[^>]*href="([^"]+)"/.exec(html.text);
+                assert.ok(alt, `${p} advertises a twin`);
+                const twinUrl = alt[1].replace(/&amp;/g, '&');
+                assert.ok((html.headers.get('link') || '').includes(`<${twinUrl}>; rel="alternate"`), `${p} Link header matches the alternate`);
+                const twin = await t.get(twinUrl.replace('https://openvibe.food', ''));
+                assert.strictEqual(twin.status, 200, `${p} named twin works`);
+                for (const name of ['EveryPlate', 'ButcherBox', 'Bean Box', 'Trade Coffee', 'HelloFresh']) {
+                    assert.strictEqual(twin.text.includes(name), html.text.includes(name), `${p} twin view matches HTML for ${name}`);
+                }
+                const headed = await t.get(twinUrl.replace('https://openvibe.food', ''), { method: 'HEAD' });
+                assert.strictEqual(headed.status, 200, `${p} HEAD twin works`);
+                const queryForm = await t.get(`${p}&format=markdown`);
+                assert.strictEqual(queryForm.status, 200, `${p} query form works`);
+                const acceptForm = await t.get(p, { headers: { accept: 'text/markdown' } });
+                assert.strictEqual(acceptForm.status, 200, `${p} Accept form works`);
+            }
             const excluded = ['/boxes/compare', '/boxes/everyplate?people=4&meals=3', '/boxes?diet=keto', '/boxes?q=coffee', '/recalls?class=Class+II', '/recalls/F-0002-2027'];
             for (const p of excluded) {
                 const html = await t.get(p);
@@ -137,7 +177,7 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
             assert.strictEqual(longRecall.status, 200);
             const desc = /<meta name="description" content="([^"]*)"/.exec(longRecall.text)[1];
             assert.ok(desc.length <= 160, `recall meta description fits: ${desc.length}`);
-            assert.ok(desc.includes('A very long recall product name') && desc.includes('Undeclared milk, egg, wheat and soy.'), 'long recall meta description keeps both product and reason');
+            assert.ok(desc.includes('A very long recall product name') && desc.includes('Undeclared milk, egg, wheat, soy, sesame and peanuts; may contain traces of tree nuts.'), 'long recall meta description keeps both product and reason');
             assert.ok(longRecall.text.includes(`<meta property="og:description" content="${desc}">`), 'OG description keeps both');
             assert.ok(longRecall.text.includes(`<meta name="twitter:description" content="${desc}">`), 'Twitter description keeps both');
             assert.ok((await t.get('/llms-full.txt')).text.includes(desc), 'llms-full keeps the same recall summary');
