@@ -53,41 +53,68 @@ const RECALL_SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
 
 // A label review or an injury disclaimer does not name the reason for a recall. Prefer
 // concrete source facts and keep the language expressing uncertainty or a negative finding.
-const RECALL_ENTITY = /\b(?:salmonella|listeria|e\.\s*coli|botulism|(?:hard(?:\s+[a-z-]+){0,2}\s+plastic)|(?:pieces?|fragments?|shards?)\s+of\s+(?:[a-z-]+\s+){0,3}(?:plastic|glass|metal|wood|rubber))\b/gi;
+const MATERIAL = '(?:plastic|glass|metal|wood|rubber)';
+const MATERIALS = `${MATERIAL}\\b(?:\\s*(?:,\\s*(?:and\\s+)?|(?:and|or)\\s+)${MATERIAL}\\b)*`;
+const FRAGMENT = '(?:pieces?|fragments?|shards?|shavings?)';
+const RECALL_ENTITY = new RegExp(
+    `\\b(?:salmonella|listeria|e\\.\\s*coli|botulism|hard(?:\\s+[a-z-]+){0,2}\\s+plastic|`
+    + `${FRAGMENT}\\s+of\\s+(?:[a-z-]+\\s+){0,3}${MATERIALS}|${MATERIALS}\\s+${FRAGMENT})\\b`, 'gi',
+);
 const ALLERGEN = '(?:tree nuts?|peanuts?|milk|eggs?|wheat|soy(?:beans?)?|sesame|fish|shellfish|crustaceans?|almonds?|walnuts?|cashews?|hazelnuts?|pistachios?|pecans?)';
+const ALLERGEN_LIST = `${ALLERGEN}\\b(?:\\s*(?:,\\s*(?:(?:and|or)\\s+)?|(?:and|or)\\s+|/\\s*)${ALLERGEN}\\b)*`;
 const RECALL_ALLERGEN = new RegExp(
-    `\\b(?:(?:may|might|could) contain(?: traces of)?(?: undeclared)?|(?:contains?|contained) undeclared|undeclared)\\s+${ALLERGEN}\\b(?:\\s*(?:,\\s*(?:(?:and|or)\\s+)?|(?:and|or)\\s+|/\\s*)${ALLERGEN}\\b)*`, 'gi',
+    `\\b(?:(?:may|might|could) contain(?: traces of)?(?: undeclared)?|(?:contains?|contained) undeclared|undeclared)\\s+${ALLERGEN_LIST}`, 'gi',
+);
+const PACKAGE_LABEL = '(?:package label|ingredients? list|packaging|package|label)';
+const RECALL_LABEL = new RegExp(
+    `\\b(?:${ALLERGEN_LIST}\\s+(?:(?:was|were|is|are)\\s+)?not\\s+(?:listed|declared)(?:\\s+(?:on|in)\\s+(?:the\\s+)?${PACKAGE_LABEL}\\b)?|`
+    + `(?:the\\s+)?${PACKAGE_LABEL}\\s+(?:(?:did|does)\\s+not\\s+|(?:didn|doesn)['’]t\\s+|fail(?:ed|s)\\s+to\\s+)(?:list|declare)\\s+${ALLERGEN_LIST})`, 'gi',
 );
 const QUALIFIER = /\b(?:may|might|could|possib(?:le|ly)|potential(?:ly)?|suspect(?:ed)?|unconfirmed|not|no)\b/gi;
 const REPORT = /\b(?:(?:tests?|testing|inspection)\s+)?(?:found|detected|confirmed|identified|contains?|contained)(?:\s+[a-z-]+){0,2}\s*$/i;
 const POST_REPORT = /^\s+(?:(?:was|were|is|are|has been|have been)\s+)?(?:not\s+)?(?:found|detected|confirmed|reported|identified)\b/i;
 const NEGATIVE = /\b(?:no|not|unconfirmed)\b/i;
+const TENTATIVE = /\b(?:may|might|could|possib(?:le|ly)|potential(?:ly)?|suspect(?:ed)?|unconfirmed)\b/i;
+const CANNOT = "(?:cannot|(?:can|could|may|might)\\s+not|can['’]t|couldn['’]t)";
+const PRE_RULE_OUT = new RegExp(`\\b(?:(${CANNOT}|failed\\s+to)\\s+rule|rule[ds]?)\\s+out\\s*$`, 'i');
+const POST_POSSIBLE = new RegExp(`^\\s+(?:${CANNOT}\\s+be|(?:(?:was|were|is|are)\\s+)?not|(?:has|have|had)\\s+not\\s+been)\\s+ruled\\s+out\\b`, 'i');
+const POST_RULED_OUT = /^\s+(?:(?:was|were|is|are|can\s+be|(?:has|have|had)\s+been)\s+)?ruled\s+out\b/i;
 
 function recallFacts(sentence) {
-    const matches = [...sentence.matchAll(RECALL_ENTITY), ...sentence.matchAll(RECALL_ALLERGEN)]
-        .map((m) => ({ start: m.index, end: m.index + m[0].length }))
+    const match = (pattern, label = false) => [...sentence.matchAll(pattern)]
+        .map((m) => ({ start: m.index, end: m.index + m[0].length, label }));
+    const matches = [...match(RECALL_ENTITY), ...match(RECALL_ALLERGEN), ...match(RECALL_LABEL, true)]
         .sort((a, b) => a.start - b.start || b.end - a.end);
     const spans = [];
-    for (const match of matches) {
+    for (const item of matches) {
         const prev = spans.at(-1);
-        if (prev && (match.start <= prev.end || /^[ ,/]*(?:(?:and|or)[ ,/]*)?$/i.test(sentence.slice(prev.end, match.start)))) {
-            prev.end = Math.max(prev.end, match.end);
-        } else spans.push(match);
+        const list = prev && !prev.label && !item.label && /^[ ,/]*(?:(?:and|or)[ ,/]*)?$/i.test(sentence.slice(prev.end, item.start));
+        if (prev && (item.start <= prev.end || list)) {
+            prev.end = Math.max(prev.end, item.end);
+            prev.label ||= item.label;
+        } else spans.push(item);
     }
-    return spans.map(({ start, end }, i) => {
+    return spans.map(({ start, end, label }, i) => {
         const prefix = sentence.slice(spans[i - 1]?.end || 0, start);
-        const context = prefix.split(/;|\b(?:but|while|although|whereas)\b/i).at(-1);
+        const context = prefix.split(/;|,\s*(?:and|yet)\s+|\b(?:but|while|although|whereas)\b/i).at(-1);
         const scope = [...context.matchAll(QUALIFIER)][0];
         const reported = REPORT.exec(context);
-        const after = POST_REPORT.exec(sentence.slice(end));
-        const left = scope ? start - context.length + scope.index : start;
+        const before = PRE_RULE_OUT.exec(context);
+        const tail = sentence.slice(end);
+        const possibleAfter = POST_POSSIBLE.exec(tail);
+        const ruledOutAfter = POST_RULED_OUT.exec(tail);
+        const after = possibleAfter || ruledOutAfter || POST_REPORT.exec(tail);
+        const left = before || scope ? start - context.length + (before || scope).index : start;
         const right = end + (after?.[0].length || 0);
         const minimum = sentence.slice(left, right);
-        const full = reported && !scope && context.length - reported.index <= 32
+        const full = reported && !before && !scope && context.length - reported.index <= 32
             ? sentence.slice(start - context.length + reported.index, right) : minimum;
-        // Preserve the verb in short excerpts if it states whether the hazard was found;
-        // nearby reporting details are optional if several separate facts need the space.
-        return { full, minimum, negative: NEGATIVE.test(minimum) };
+        // “Not listed” describes the label, not whether the product contains an allergen.
+        // “Cannot be ruled out” is not a confirmed detection, and is not a ruling-out either.
+        const possible = !!(possibleAfter || before?.[1]);
+        const negative = !possible && (!!(ruledOutAfter || before)
+            || NEGATIVE.test(label ? sentence.slice(left, start) + tail.slice(0, right - end) : minimum));
+        return { full, minimum, negative, tentative: possible || TENTATIVE.test(minimum) };
     });
 }
 
@@ -110,17 +137,20 @@ function recallReason(reason, budget, maxBudget) {
         if (minimal.length <= budget) return minimal;
         if (contextual.length <= maxBudget) return contextual;
         if (minimal.length <= maxBudget) return minimal;
-        // Keep complete facts even if the full list cannot fit beside an identifiable product.
-        const kept = [];
-        for (const { minimum } of concrete) {
-            if (joinRecallFacts([...kept, minimum]).length <= maxBudget - 1) kept.push(minimum);
+        // When not everything fits, reserve room for confirmed facts before tentative ones,
+        // then display the chosen phrases in their original order.
+        const kept = new Set();
+        for (const fact of [...concrete.filter((f) => !f.tentative), ...concrete.filter((f) => f.tentative)]) {
+            if (joinRecallFacts([...kept, fact].map((f) => f.minimum)).length <= maxBudget - 1) kept.add(fact);
         }
-        return kept.length ? joinRecallFacts(kept) + '…' : 'See the full recall reason';
+        return kept.size ? joinRecallFacts(concrete.filter((fact) => kept.has(fact)).map((f) => f.minimum)) + '…' : 'See the full recall reason';
     }
-    if (facts.some(({ spans }) => spans.length)) {
-        // When all named terms are explicitly negative, never clip away their negation.
-        const safe = facts.find(({ text, spans }) => spans.length && text.length <= maxBudget);
-        return safe?.text || 'See the full recall reason';
+    const ruledOut = facts.filter(({ spans }) => spans.length);
+    if (ruledOut.length) {
+        // A ruled-out hazard can be mentioned, but never without the words that ruled it out.
+        const safe = ruledOut.find(({ text }) => text.length <= maxBudget);
+        return safe?.text || ruledOut.flatMap(({ spans }) => spans)
+            .find(({ minimum }) => minimum.length <= maxBudget)?.minimum || 'See the full recall reason';
     }
     return genericRecallExcerpt(sentences, budget);
 }
