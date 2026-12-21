@@ -20,6 +20,7 @@ const cache = require('openvibe-shared/cache-policy');
 const { html, raw, esc } = require('./html');
 const { foldBlock } = require('./short');
 const { TWIN_PATH_RE } = require('../agent-pages');
+const seoPages = require('../seo-pages');
 
 const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Food';
@@ -61,10 +62,13 @@ function renderPage(o) {
     const viewer = o.viewer || { kind: 'anonymous' };
     const signedIn = viewer.kind === 'user';
     const pathNow = o.path || '/';
+    const pathname = pathNow.split('?')[0] || '/';
     const loginNext = encodeURIComponent(pathNow);
-    const canonical = `${o.config.baseUrl}${pathNow.split('?')[0]}`;
+    const described = o.described !== undefined ? o.described
+        : (o.index && o.status !== 404 ? seoPages.describePage({ path: pathname, baseUrl: o.config.baseUrl, title: o.title }) : null);
+    const canonical = described ? described.url : `${o.config.baseUrl}${pathNow.split('?')[0]}`;
     // A public page names its Markdown twin (openvibe-shared/agent-layer); a signed-in page and a 404 do not.
-    const hasTwin = TWIN_PATH_RE.test(canonical.slice(String(o.config.baseUrl).length)) && o.status !== 404;
+    const hasTwin = TWIN_PATH_RE.test(pathname) && o.status !== 404;
     const nav = {
         service: 'food',
         apiBase: NETWORK_URL,
@@ -102,15 +106,15 @@ function renderPage(o) {
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
-        title: o.title || `${SITE_NAME}: ${TAGLINE}`,
+        title: described ? described.title : (o.title || `${SITE_NAME}: ${TAGLINE}`),
         titleSuffix: o.title ? ` · ${SITE_NAME}` : '',
         siteName: SITE_NAME,
-        description: o.description || `${SITE_NAME} — ${TAGLINE}`,
+        description: described ? described.answer : (o.description || `${SITE_NAME} — ${TAGLINE}`),
         canonical,
         agentLayer: hasTwin,
         llms: '/llms.txt',
-        robots: o.index ? 'index, follow' : 'noindex, nofollow',
-        jsonLd: (o.jsonLd || []).filter(Boolean),
+        robots: described ? described.robots : (o.index ? 'index, follow' : 'noindex, nofollow'),
+        jsonLd: [...(described ? described.jsonLd : []), ...(o.jsonLd || []).filter(Boolean)],
         home: '/',
         navLinks: NAV,
         navbar: nav,
@@ -140,7 +144,12 @@ function send(res, status, o) {
     const personal = o.viewer && o.viewer.kind === 'user';
     if (!res.get('Cache-Control')) res.set('Cache-Control', !personal && o.cache ? o.cache : cache.htmlHeaders({ private: true }));
     res.set('Vary', 'Cookie');
-    res.status(status).type('html').send(renderPage({ ...o, status }));
+    const described = o.index && status !== 404
+        ? seoPages.describePage({ path: (o.path || '/').split('?')[0] || '/', baseUrl: o.config.baseUrl, title: o.title })
+        : null;
+    // The described page's Link header names its Markdown twin and llms.txt; the link-header middleware keeps it.
+    if (described && described.linkHeader) res.set('Link', described.linkHeader);
+    res.status(status).type('html').send(renderPage({ ...o, status, described }));
 }
 
 module.exports = { renderPage, send, asset, assetVersion, setRelease, SITE_NAME, NETWORK_URL, NAV, raw, html };

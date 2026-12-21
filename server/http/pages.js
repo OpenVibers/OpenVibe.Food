@@ -23,7 +23,7 @@ const showcase = require('openvibe-shared/showcase');
 const cache = require('openvibe-shared/cache-policy');
 const glyphs = require('openvibe-shared/glyphs');
 const { asyncRouter } = require('./router');
-const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
+const { createDiscoveryRoutes, DESCRIPTION } = require('./discovery');
 const { sameOrigin } = require('./principal');
 const { html, raw, table, notice, time, badge } = require('../render/html');
 const { pickBlock, foldBlock } = require('../render/short');
@@ -206,7 +206,8 @@ ${watchable ? html`<p class="muted small">Watch for changes opens OpenVibe.Watch
             title: 'Food banks, cheap meals, every delivery app',
             description: 'Food banks, grocers, cheap meal plans and recipes.',
             jsonLd: [
-                ...homeJsonLd(config),
+                seo.jsonLd.softwareApp({ name: SITE_NAME, url: base, description: DESCRIPTION, category: 'BusinessApplication', keywords: 'food, meal planning, food banks, OpenStreetMap' }),
+                seo.jsonLd.webPage({ name: SITE_NAME, url: `${base}/`, description: DESCRIPTION, siteUrl: base }),
                 seo.jsonLd.itemList('The most food for a dollar on OpenVibe.Food', byKcal.map((f) => ({ name: shortName(f), url: `${base}/foods/${f.slug}` })), { url: `${base}/foods` }),
                 FAQ.length ? seo.jsonLd.faq(FAQ.map((f) => ({ q: f.question, a: f.answer }))) : null,
             ],
