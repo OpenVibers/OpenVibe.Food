@@ -486,7 +486,16 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const canEdit = got.canEdit !== undefined ? !!got.canEdit : role !== 'viewer';
         const audience = got.audience || (row.share_hash ? 'link' : 'private');
         const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
-        const [members, ticks] = await Promise.all([store.listMembers(s, row.id), store.listTicks(s, row.id)]);
+        const canUseHousehold = await store.householdAccess(s, signedIn(req) ? ownerOf(req) : null, row.id, { sharing: ctx.sharing });
+        const [members, ticks, pantryState, preferencesState] = await Promise.all([
+            store.listMembers(s, row.id), store.listTicks(s, row.id),
+            canUseHousehold ? store.householdPantryState(s, row.id) : Promise.resolve({ items: [], revision: '' }),
+            canUseHousehold ? store.householdPreferencesState(s, row.id) : Promise.resolve({ preferences: '', revision: '' }),
+        ]);
+        const sharedPantry = pantryState.items;
+        const pantryRevision = pantryState.revision;
+        const sharedPreferences = preferencesState.preferences;
+        const preferencesRevision = preferencesState.revision;
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
         const sharedPeople = ctx.sharing && role === 'owner' ? await ctx.sharing.membersOf(ownerOf(req), row.id).catch(() => []) : [];
@@ -499,6 +508,27 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const showHousehold = role === 'owner' || role === 'member' || audience === 'people' || audience === 'private';
         const AUDIENCE_TEXT = { public: 'Everyone', link: 'Anyone with the link', people: 'Specific people', private: 'Only me' };
         const btn = (action, label, { cls = 'sc-btn', fields = {} } = {}) => html`<form method="post" action="/plan/p/${row.id}/${action}">${Object.entries(fields).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}<button class="${cls}" type="submit">${label}</button></form>`;
+        const sharedSpace = canUseHousehold ? html`<section id="household-space">
+<h2>Shared pantry and preferences</h2>
+<p class="muted small">Only this household's owner and members see and change this shared space. It is separate from your personal cupboard and never shown to viewers or outside the household.</p>
+<form method="post" action="/plan/p/${row.id}/household" class="household-space-form household-preferences-form">
+<input type="hidden" name="section" value="preferences">
+<input type="hidden" name="revision" value="${preferencesRevision}">
+<label for="household-preferences">Household preferences</label>
+<textarea id="household-preferences" name="preferences" maxlength="${store.HOUSEHOLD_PREFERENCES_MAX}" rows="3" placeholder="Foods everyone likes or avoids, allergies, budget notes…">${sharedPreferences}</textarea>
+<button class="sc-btn sc-primary" type="submit">Save preferences</button>
+</form>
+<form method="post" action="/plan/p/${row.id}/household" class="household-space-form household-pantry-form">
+<input type="hidden" name="section" value="pantry">
+<input type="hidden" name="revision" value="${pantryRevision}">
+<fieldset class="household-pantry"><legend>Shared pantry (${sharedPantry.length} ${sharedPantry.length === 1 ? 'item' : 'items'})</legend>
+${Object.entries(foods.GROUPS).map(([gid, def]) => html`<fieldset class="pantry-group"><legend>${def.name}</legend>
+${foods.FOODS.filter((f) => f.group === gid).map((f) => html`<label class="pantry-item"><input type="checkbox" name="pantry" value="${f.slug}"${sharedPantry.includes(f.slug) ? raw(' checked') : ''}> ${f.name}</label>`)}
+</fieldset>`)}
+</fieldset>
+<button class="sc-btn sc-primary" type="submit">Save shared pantry</button>
+</form>
+</section>` : '';
         res.set('Cache-Control', cache.htmlHeaders({ private: true }));
         page(req, res, {
             title: planTitle(row), crumbs: [{ label: 'Meal plan', href: '/plan' }, { label: 'Your plans', href: '/plan/saved' }, { label: planTitle(row) }], ...PLAN_STYLES, head: SHARE_HEAD,
@@ -506,6 +536,7 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
 <p class="lede">${role === 'owner' ? 'Your plan' : canEdit ? 'Shared with you' : 'Shared with you, read only'} · ${people} ${people === 1 ? 'person' : 'people'}.</p>
 <p class="plan-share"><button type="button" class="sc-btn" data-ov-share-sheet data-kind="plan" data-id="${row.id}" data-title="${planTitle(row)}">Share</button> <span class="badge">${AUDIENCE_TEXT[audience] || 'Only me'}</span></p>
 ${problem ? notice(problem, 'warn') : ''}
+${req.query && req.query.saved === 'household' ? notice('Household pantry and preferences saved.', 'ok') : ''}
 <h2>The shopping list</h2>
 <p class="muted small">${got_} of ${plan.shopping_list.length} got. ${canEdit ? 'A tick shows for everyone it is shared with.' : 'Only its owner and the people with Can edit tick it.'}</p>
 <ul class="shop-list">${plan.shopping_list.map((i) => {
@@ -524,6 +555,7 @@ ${members.map((m) => html`<li>${m.member === me ? 'You' : (m.name || 'Someone')}
 ${sharedPeople.map((m) => html`<li>${m.subject && m.subject.id === String(me).replace(/^user:/, '') ? 'You' : (m.display_name || m.username || 'Someone')} <span class="muted small">${m.role === 'editor' ? 'can edit' : 'can view'}${m.expires_at ? ` until ${String(m.expires_at).slice(0, 10)}` : ''}</span></li>`)}
 </ul>` : html`<p class="muted small">${people} ${people === 1 ? 'person' : 'people'} can open this plan. Its list of people is for them.</p>`}
 ${chatSection(row, role, members)}
+${sharedSpace}
 ${role === 'owner' ? html`<h2 id="plan-together">The household link</h2>
 <p class="muted small">A join link is a second way in, for someone who is not an OpenVibe account you can name: anyone signed in who opens it joins the household and ticks the list with you. The Share button above is the sheet's one; this link is yours to turn on and off.</p>
 ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> Anyone signed in with OpenVibe who opens it can join this household. It is shown once: copy it now. A new link replaces it.</p>
@@ -568,6 +600,40 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
         case 'leave':
             if (role === 'member') await store.removeMember(s, row.id, ownerOf(req));
             return res.redirect(303, '/plan/saved');
+        case 'household': {
+            if (!await store.householdAccess(s, ownerOf(req), row.id, { sharing: ctx.sharing })) return res.status(403).type('text/plain').send('Only this household\'s owner and members change its shared pantry and preferences.');
+            const b = req.body || {};
+            const section = typeof b.section === 'string' ? b.section : '';
+            if (section && section !== 'preferences' && section !== 'pantry') return res.status(422).type('text/plain').send('Household space: save preferences or pantry.');
+            const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
+            const savePreferences = section === 'preferences' || (!section && has('preferences'));
+            const savePantry = section === 'pantry' || (!section && has('pantry'));
+            if (!savePreferences && !savePantry) return res.status(422).type('text/plain').send('Household space: nothing to save.');
+            const revision = typeof b.revision === 'string' && b.revision ? b.revision : null;
+            try {
+                if (savePreferences) {
+                    const preferences = typeof b.preferences === 'string' ? b.preferences.replace(/\r\n?/g, '\n').trim() : '';
+                    if (preferences.length > store.HOUSEHOLD_PREFERENCES_MAX) {
+                        return res.status(422).type('text/plain').send(`Household preferences: at most ${store.HOUSEHOLD_PREFERENCES_MAX} characters.`);
+                    }
+                    await store.setHouseholdPreferences(s, row.id, ownerOf(req), preferences, undefined, { expectedRevision: revision });
+                }
+                if (savePantry) {
+                    const sent = [].concat(b.pantry || []).flatMap((v) => String(v).split(',')).map((x) => x.trim()).filter((slug) => foods.getFood(slug));
+                    const pantry = [...new Set(sent)].slice(0, store.HOUSEHOLD_PANTRY_MAX);
+                    // A pantry-only edit without a rendered revision merges additions so two disjoint forms
+                    // cannot erase each other; rendered forms carry their revision and replace exactly.
+                    const merge = !revision && (section === 'pantry' || !savePreferences);
+                    await store.setHouseholdPantry(s, row.id, ownerOf(req), pantry, undefined, { expectedRevision: revision, merge });
+                }
+            } catch (err) {
+                if (err && err.code === 'food.household.stale') {
+                    return res.status(409).type('text/plain').send('The household shared space changed since you opened it. Reload the plan and try again.');
+                }
+                throw err;
+            }
+            return res.redirect(303, `/plan/p/${row.id}?saved=household#household-space`);
+        }
         case 'share': case 'unshare': case 'remove': case 'delete': case 'chat':
             if (role !== 'owner') return res.status(403).type('text/plain').send('Only the plan’s owner changes the household.');
             break;

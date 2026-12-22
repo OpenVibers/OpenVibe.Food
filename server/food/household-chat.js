@@ -32,7 +32,10 @@ async function contextOf(s, planId) {
     const row = await s.db.maybe('SELECT * FROM food_plans WHERE id = $1', [planId]);
     if (!row) return null;
     const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
-    const [members, ticks] = await Promise.all([store.listMembers(s, row.id), store.listTicks(s, row.id)]);
+    const [members, ticks, sharedPantry, sharedPreferences] = await Promise.all([
+        store.listMembers(s, row.id), store.listTicks(s, row.id),
+        store.getHouseholdPantry(s, row.id), store.getHouseholdPreferences(s, row.id),
+    ]);
     const ticked = new Set(ticks.map((t) => t.item));
     const people = [{ who: row.owner, name: 'the plan\'s owner' }, ...members.map((m) => ({ who: m.member, name: m.name || 'a member' }))];
     const lines = [];
@@ -42,6 +45,8 @@ async function contextOf(s, planId) {
     const got = plan.shopping_list.filter((i) => ticked.has(i.slug)).map((i) => i.name);
     lines.push(`Still to buy: ${list(toBuy)}.`);
     if (got.length) lines.push(`Already bought: ${list(got)}.`);
+    lines.push(`Shared household pantry: ${list(sharedPantry.map(nameOfFood), 'nothing yet')}.`);
+    if (sharedPreferences.trim()) lines.push(`Household preferences: ${sharedPreferences.trim()}`);
     const menu = (plan.menu || []).slice(0, 7).map((d) => `Day ${d.day}: ${['breakfast', 'lunch', 'dinner', 'snack'].map((k) => `${k} ${list(d[k] || [], '-')}`).join('; ')}`);
     if (menu.length) lines.push(`The plan's meals:\n${menu.join('\n')}`);
     for (const p of people) {
