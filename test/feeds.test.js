@@ -1,6 +1,6 @@
 'use strict';
 /**
- * RSS and Atom feeds on OpenVibe.Food: published recipes from the library, newest first, through
+ * RSS, Atom and JSON feeds on OpenVibe.Food: published recipes from the library, newest first, through
  * openvibe-shared/seo.feedXml. Hidden recipes stay out. Feeds send cache headers and ETag/304 revalidation;
  * pages carry head links via seo.feedLinkTags, and llms.txt names the feeds.
  */
@@ -37,7 +37,7 @@ const assertAtomRfc4287 = (xml, name, url) => {
         await add('lib_old', 'older-stew', 'Older Stew', 'published', '2026-12-16T10:00:00.000Z');
         await add('lib_hidden', 'secret-pie', 'Hidden Secret Pie', 'hidden', '2026-12-17T12:00:00.000Z');
 
-        await check('RSS and Atom feeds list only public recipes with validators, head links and llms line', async () => {
+        await check('RSS, Atom and JSON feeds list only public recipes with validators, head links and llms line', async () => {
             const rss = await t.get('/feed.xml');
             assert.strictEqual(rss.status, 200, rss.text);
             assert.match(rss.headers.get('content-type'), /^application\/rss\+xml/);
@@ -61,13 +61,43 @@ const assertAtomRfc4287 = (xml, name, url) => {
             const cached = await t.get('/feed.atom', { headers: { 'if-none-match': atom.headers.get('etag') } });
             assert.strictEqual(cached.status, 304, 'If-None-Match revalidates with 304');
 
+            const json = await t.get('/feed.json');
+            const jsonAgain = await t.get('/feed.json');
+            assert.strictEqual(json.status, 200, json.text);
+            assert.match(json.headers.get('content-type'), /^application\/feed\+json/);
+            assert.strictEqual(json.headers.get('cache-control'), 'public, max-age=300');
+            assert.ok(json.headers.get('etag'), 'JSON Feed has an ETag');
+            assert.strictEqual(json.text, jsonAgain.text, 'the JSON Feed is byte-identical between calls');
+            const feed = JSON.parse(json.text);
+            assert.strictEqual(feed.version, 'https://jsonfeed.org/version/1.1');
+            assert.strictEqual(feed.title, 'OpenVibe.Food: new recipes');
+            assert.strictEqual(feed.home_page_url, 'https://openvibe.food/recipes/library');
+            assert.strictEqual(feed.feed_url, 'https://openvibe.food/feed.json');
+            assert.strictEqual(feed.description, 'New budget recipes on OpenVibe.Food, written by OpenVibe.AI from the food list.');
+            assert.deepStrictEqual(feed.authors, [{ name: 'OpenVibe.Food', url: 'https://openvibe.food/' }]);
+            assert.strictEqual(feed.items.length, 2, 'only the two published recipes are listed');
+            assert.strictEqual(feed.items[0].id, 'urn:openvibe.food:recipe:newer-soup');
+            assert.strictEqual(feed.items[0].url, 'https://openvibe.food/recipes/library/newer-soup');
+            assert.strictEqual(feed.items[0].title, 'Newer Soup');
+            assert.strictEqual(feed.items[0].content_text, "Serves 4 · About 20 min · $3.50 to buy. A budget recipe written by OpenVibe.AI from OpenVibe.Food's food list.");
+            assert.strictEqual(feed.items[0].date_published, '2026-12-17T10:00:00.000Z');
+            assert.strictEqual(feed.items[0].date_modified, '2026-12-17T10:00:00.000Z');
+            assert.strictEqual(feed.items[1].id, 'urn:openvibe.food:recipe:older-stew');
+            assert.strictEqual(feed.items[1].url, 'https://openvibe.food/recipes/library/older-stew');
+            assert.strictEqual(feed.items[1].title, 'Older Stew');
+            assert.ok(feed.items[0].date_published > feed.items[1].date_published, 'newest first');
+            assert.ok(!json.text.includes('Hidden Secret Pie') && !json.text.includes('secret-pie'), 'hidden recipes stay out of the JSON Feed');
+            assert.strictEqual((await t.get('/feed.json', { headers: { 'if-none-match': json.headers.get('etag') } })).status, 304, 'JSON Feed If-None-Match revalidates with 304');
+            assert.strictEqual((await t.get('/feed.json', { headers: { 'if-none-match': '"stale"' } })).status, 200);
+
             for (const p of ['/', '/recipes/library']) {
                 const page = (await t.get(p)).text;
                 assert.ok(page.includes('<link rel="alternate" type="application/rss+xml" title="OpenVibe.Food: new recipes" href="/feed.xml">'), `${p}: RSS head link`);
                 assert.ok(page.includes('<link rel="alternate" type="application/atom+xml" title="OpenVibe.Food: new recipes" href="/feed.atom">'), `${p}: Atom head link`);
+                assert.ok(page.includes('<link rel="alternate" type="application/feed+json" title="OpenVibe.Food: new recipes" href="/feed.json">'), `${p}: JSON Feed head link`);
             }
             const llms = (await t.get('/llms.txt')).text;
-            assert.ok(llms.includes('- [Feeds](https://openvibe.food/feed.xml): RSS and Atom (https://openvibe.food/feed.atom) for new recipes'), llms);
+            assert.ok(llms.includes('- [Feeds](https://openvibe.food/feed.xml): RSS, Atom (https://openvibe.food/feed.atom) and JSON Feed (https://openvibe.food/feed.json) for new recipes'), llms);
         });
         await check('Atom output is valid RFC 4287 with a feed-level author and entry updates', async () => {
             const r = await t.get('/feed.atom');

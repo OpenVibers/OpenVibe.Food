@@ -89,7 +89,7 @@ function renderPage(o) {
     const headLines = [
         `<meta name="referrer" content="${o.noReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}">`,
         appIcon.headTags({ site: 'food' }),
-        seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: 'OpenVibe.Food: new recipes' }),
+        seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', json: '/feed.json', title: 'OpenVibe.Food: new recipes' }),
         `<link rel="stylesheet" href="${asset('css/app.css')}">`,
         ...(o.styles || []).map((name) => `<link rel="stylesheet" href="${esc(ovServe.url(name))}">`),
         ...(o.localStyles || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`),
