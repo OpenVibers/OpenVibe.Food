@@ -53,6 +53,13 @@ const HAZARD_CASES = [
     ['Sunrise Valley Bars', RECALL_CONTEXT.repeat(3) + 'Salmonella was not ruled out after the samples from the unopened packages at a number of distribution warehouses were sent out to two local facilities for further testing and notification of all the affected stores.', 'Salmonella was not ruled out'],
     ['Harbor Bend Rice', RECALL_CONTEXT.repeat(3) + 'The food may contain traces of almonds, walnuts, hazelnuts, pistachios, pecans and sesame. Testing confirmed glass and metal fragments in unopened packs. The label did not list peanuts.', ['glass and metal fragments', 'The label did not list peanuts'], ['may contain traces']],
     ['Stone Mill Crackers', RECALL_CONTEXT.repeat(3) + 'Testing confirmed Salmonella in unopened packages.', 'confirmed Salmonella'],
+    // A word between the hazard and its verb keeps the finding: these two must never read alike.
+    ['Oak Hill Granola', RECALL_CONTEXT.repeat(3) + 'Salmonella contamination cannot be ruled out. Testing confirmed glass fragments in the affected batch.', ['Salmonella contamination cannot be ruled out', 'glass fragments']],
+    ['Oak Ridge Granola', RECALL_CONTEXT.repeat(3) + 'Salmonella contamination was ruled out. Testing confirmed glass fragments in the affected batch.', 'glass fragments', ['Salmonella']],
+    // The “No” of a finished clause does not negate the confirmed finding after “and”.
+    ['Elm Creek Bars', RECALL_CONTEXT.repeat(3) + 'No injuries were reported and inspectors found metal fragments. Testing confirmed undeclared peanuts.', ['metal fragments', 'undeclared peanuts'], ['No injuries']],
+    // An allergen the package does not list, named in a relative clause.
+    ['Elm Grove Bars', RECALL_CONTEXT.repeat(3) + 'The product contains peanuts, which are not listed on the package. Testing confirmed metal fragments in the affected lot.', ['peanuts, which are not listed on the package', 'metal fragments']],
 ].map(([product, summary, hazard, excluded = []], i) => ({
     ...RECALL, id: `itm_crawl_hazard_${i}`, identity: `F-${String(i + 10).padStart(4, '0')}-2027`, change_seq: i + 3,
     title: 'Large pack: ' + product + ' with four wrapped portions and a long label about weight, size and style',
@@ -264,7 +271,7 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
                 ['/boxes/everyplate/', 'people=2&people[0]=4&meals[]=3&meals[]=2', false],
                 ['/recalls/', 'page[]=2', false],
                 ['/recalls/', 'page[3]=2&page[9]=3', false],
-                ['/recalls/', 'page=1&page=2', true, 'North Shore Organics Pasta Dinner Family Pack'],
+                ['/recalls/', 'page=1&page=2', true, HAZARD_CASES.at(-1).product],
             ];
             for (const [pathname, query, eligible, present, absent] of cases) {
                 const page = `${pathname}?${query}`;

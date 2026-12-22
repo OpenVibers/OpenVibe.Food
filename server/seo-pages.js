@@ -67,18 +67,23 @@ const RECALL_ALLERGEN = new RegExp(
 );
 const PACKAGE_LABEL = '(?:package label|ingredients? list|packaging|package|label)';
 const RECALL_LABEL = new RegExp(
-    `\\b(?:${ALLERGEN_LIST}\\s+(?:(?:was|were|is|are)\\s+)?not\\s+(?:listed|declared)(?:\\s+(?:on|in)\\s+(?:the\\s+)?${PACKAGE_LABEL}\\b)?|`
+    `\\b(?:${ALLERGEN_LIST}(?:\\s+|,\\s*(?:which|that)\\s+)(?:(?:was|were|is|are)\\s+)?not\\s+(?:listed|declared)(?:\\s+(?:on|in)\\s+(?:the\\s+)?${PACKAGE_LABEL}\\b)?|`
     + `(?:the\\s+)?${PACKAGE_LABEL}\\s+(?:(?:did|does)\\s+not\\s+|(?:didn|doesn)['’]t\\s+|fail(?:ed|s)\\s+to\\s+)(?:list|declare)\\s+${ALLERGEN_LIST})`, 'gi',
 );
 const QUALIFIER = /\b(?:may|might|could|possib(?:le|ly)|potential(?:ly)?|suspect(?:ed)?|unconfirmed|not|no)\b/gi;
 const REPORT = /\b(?:(?:tests?|testing|inspection)\s+)?(?:found|detected|confirmed|identified|contains?|contained)(?:\s+[a-z-]+){0,2}\s*$/i;
-const POST_REPORT = /^\s+(?:(?:was|were|is|are|has been|have been)\s+)?(?:not\s+)?(?:found|detected|confirmed|reported|identified)\b/i;
+// A few plain words may sit between a hazard and its verb (“Salmonella contamination was ruled out”,
+// “Listeria in the dressing was not found”); a conjunction or punctuation ends that reach.
+const FILLER = '(?:\\s+(?!(?:and|or|but|while|although|whereas|yet)\\b)[a-z-]+){0,3}?';
+const POST_REPORT = new RegExp(`^${FILLER}\\s+(?:(?:was|were|is|are|has been|have been)\\s+)?(?:not\\s+)?(?:found|detected|confirmed|reported|identified)\\b`, 'i');
 const NEGATIVE = /\b(?:no|not|unconfirmed)\b/i;
 const TENTATIVE = /\b(?:may|might|could|possib(?:le|ly)|potential(?:ly)?|suspect(?:ed)?|unconfirmed)\b/i;
 const CANNOT = "(?:cannot|(?:can|could|may|might)\\s+not|can['’]t|couldn['’]t)";
 const PRE_RULE_OUT = new RegExp(`\\b(?:(${CANNOT}|failed\\s+to)\\s+rule|rule[ds]?)\\s+out\\s*$`, 'i');
-const POST_POSSIBLE = new RegExp(`^\\s+(?:${CANNOT}\\s+be|(?:(?:was|were|is|are)\\s+)?not|(?:has|have|had)\\s+not\\s+been)\\s+ruled\\s+out\\b`, 'i');
-const POST_RULED_OUT = /^\s+(?:(?:was|were|is|are|can\s+be|(?:has|have|had)\s+been)\s+)?ruled\s+out\b/i;
+const POST_POSSIBLE = new RegExp(`^${FILLER}\\s+(?:${CANNOT}\\s+be|(?:(?:was|were|is|are)\\s+)?not|(?:has|have|had)\\s+not\\s+been)\\s+ruled\\s+out\\b`, 'i');
+const POST_RULED_OUT = new RegExp(`^${FILLER}\\s+(?:(?:was|were|is|are|can\\s+be|(?:has|have|had)\\s+been)\\s+)?ruled\\s+out\\b`, 'i');
+// A clause whose own verb completes it (“No injuries were reported and …”) does not carry its “no” past “and”.
+const CLAUSE = /;|,\s*(?:and|yet)\s+|\b(?:but|while|although|whereas)\b|(?<=\b(?:reported|found|detected|confirmed|identified|observed|seen)),?\s+and\b/i;
 
 function recallFacts(sentence) {
     const match = (pattern, label = false) => [...sentence.matchAll(pattern)]
@@ -96,7 +101,7 @@ function recallFacts(sentence) {
     }
     return spans.map(({ start, end, label }, i) => {
         const prefix = sentence.slice(spans[i - 1]?.end || 0, start);
-        const context = prefix.split(/;|,\s*(?:and|yet)\s+|\b(?:but|while|although|whereas)\b/i).at(-1);
+        const context = prefix.split(CLAUSE).at(-1);
         const scope = [...context.matchAll(QUALIFIER)][0];
         const reported = REPORT.exec(context);
         const before = PRE_RULE_OUT.exec(context);
