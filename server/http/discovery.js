@@ -67,7 +67,7 @@ function createDiscoveryRoutes(ctx) {
             ],
             optional: [
                 { title: 'Sitemap', url: abs('/sitemap.xml') },
-                { title: 'Feeds', url: abs('/feed.xml'), note: `RSS and Atom (${abs('/feed.atom')}) for new recipes` },
+                { title: 'Feeds', url: abs('/feed.xml'), note: `RSS, Atom (${abs('/feed.atom')}) and JSON Feed (${abs('/feed.json')}) for new recipes` },
                 { title: 'Full text for language models', url: abs('/llms-full.txt') },
                 { title: 'Release metadata (JSON)', url: abs('/release.json') },
                 { title: 'OpenVibe.Network', url: 'https://openvibe.network', note: 'accounts, apps and grants' },
@@ -134,13 +134,13 @@ function createDiscoveryRoutes(ctx) {
                 link: abs('/recipes/library'),
                 description: 'New budget recipes on OpenVibe.Food, written by OpenVibe.AI from the food list.',
                 language: 'en',
-                selfUrl: abs(format === 'rss' ? '/feed.xml' : '/feed.atom'),
+                selfUrl: abs(format === 'rss' ? '/feed.xml' : format === 'atom' ? '/feed.atom' : '/feed.json'),
                 publisher: { name: SITE_NAME, url: abs('/') },
                 updated: feedUpdatedOf(items),
                 items,
             }, { format });
             const etag = `"${crypto.createHash('sha256').update(xml).digest('hex').slice(0, 32)}"`;
-            res.type(format === 'rss' ? 'application/rss+xml' : 'application/atom+xml').set('Cache-Control', 'public, max-age=300').set('ETag', etag);
+            res.type(format === 'rss' ? 'application/rss+xml' : format === 'atom' ? 'application/atom+xml' : 'application/feed+json').set('Cache-Control', 'public, max-age=300').set('ETag', etag);
             const inm = req.headers && req.headers['if-none-match'];
             if (inm && String(inm).split(',').some((t) => t.trim() === etag || t.trim() === `W/${etag}`)) return res.status(304).end();
             return res.send(xml);
@@ -150,6 +150,7 @@ function createDiscoveryRoutes(ctx) {
     };
     r.get('/feed.xml', (req, res) => sendFeed(req, res, 'rss'));
     r.get('/feed.atom', (req, res) => sendFeed(req, res, 'atom'));
+    r.get('/feed.json', (req, res) => sendFeed(req, res, 'json'));
 
     return r;
 }
