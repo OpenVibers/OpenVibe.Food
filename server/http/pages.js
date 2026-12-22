@@ -486,10 +486,12 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const audience = got.audience || (row.share_hash ? 'link' : 'private');
         const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
         const canUseHousehold = await store.householdAccess(s, signedIn(req) ? ownerOf(req) : null, row.id, { sharing: ctx.sharing });
-        const [members, ticks, sharedPantry, sharedPreferences] = await Promise.all([
+        const [members, ticks, sharedPantry, sharedPreferences, pantryRevision, preferencesRevision] = await Promise.all([
             store.listMembers(s, row.id), store.listTicks(s, row.id),
             canUseHousehold ? store.getHouseholdPantry(s, row.id) : Promise.resolve([]),
             canUseHousehold ? store.getHouseholdPreferences(s, row.id) : Promise.resolve(''),
+            canUseHousehold ? store.householdPantryRevision(s, row.id) : Promise.resolve(''),
+            canUseHousehold ? store.householdPreferencesRevision(s, row.id) : Promise.resolve(''),
         ]);
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
@@ -508,12 +510,14 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
 <p class="muted small">Only this household's owner and members see and change this shared space. It is separate from your personal cupboard and never shown to viewers or outside the household.</p>
 <form method="post" action="/plan/p/${row.id}/household" class="household-space-form household-preferences-form">
 <input type="hidden" name="section" value="preferences">
+<input type="hidden" name="revision" value="${preferencesRevision}">
 <label for="household-preferences">Household preferences</label>
 <textarea id="household-preferences" name="preferences" maxlength="${store.HOUSEHOLD_PREFERENCES_MAX}" rows="3" placeholder="Foods everyone likes or avoids, allergies, budget notes…">${sharedPreferences}</textarea>
 <button class="sc-btn sc-primary" type="submit">Save preferences</button>
 </form>
 <form method="post" action="/plan/p/${row.id}/household" class="household-space-form household-pantry-form">
 <input type="hidden" name="section" value="pantry">
+<input type="hidden" name="revision" value="${pantryRevision}">
 <fieldset class="household-pantry"><legend>Shared pantry (${sharedPantry.length} ${sharedPantry.length === 1 ? 'item' : 'items'})</legend>
 ${Object.entries(foods.GROUPS).map(([gid, def]) => html`<fieldset class="pantry-group"><legend>${def.name}</legend>
 ${foods.FOODS.filter((f) => f.group === gid).map((f) => html`<label class="pantry-item"><input type="checkbox" name="pantry" value="${f.slug}"${sharedPantry.includes(f.slug) ? raw(' checked') : ''}> ${f.name}</label>`)}
@@ -602,17 +606,28 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             const savePreferences = section === 'preferences' || (!section && has('preferences'));
             const savePantry = section === 'pantry' || (!section && has('pantry'));
             if (!savePreferences && !savePantry) return res.status(422).type('text/plain').send('Household space: nothing to save.');
-            if (savePreferences) {
-                const preferences = typeof b.preferences === 'string' ? b.preferences.replace(/\r\n?/g, '\n').trim() : '';
-                if (preferences.length > store.HOUSEHOLD_PREFERENCES_MAX) {
-                    return res.status(422).type('text/plain').send(`Household preferences: at most ${store.HOUSEHOLD_PREFERENCES_MAX} characters.`);
+            const revision = typeof b.revision === 'string' && b.revision ? b.revision : null;
+            try {
+                if (savePreferences) {
+                    const preferences = typeof b.preferences === 'string' ? b.preferences.replace(/\r\n?/g, '\n').trim() : '';
+                    if (preferences.length > store.HOUSEHOLD_PREFERENCES_MAX) {
+                        return res.status(422).type('text/plain').send(`Household preferences: at most ${store.HOUSEHOLD_PREFERENCES_MAX} characters.`);
+                    }
+                    await store.setHouseholdPreferences(s, row.id, ownerOf(req), preferences, undefined, { expectedRevision: revision });
                 }
-                await store.setHouseholdPreferences(s, row.id, ownerOf(req), preferences);
-            }
-            if (savePantry) {
-                const sent = [].concat(b.pantry || []).flatMap((v) => String(v).split(',')).map((x) => x.trim()).filter((slug) => foods.getFood(slug));
-                const pantry = [...new Set(sent)].slice(0, store.HOUSEHOLD_PANTRY_MAX);
-                await store.setHouseholdPantry(s, row.id, ownerOf(req), pantry);
+                if (savePantry) {
+                    const sent = [].concat(b.pantry || []).flatMap((v) => String(v).split(',')).map((x) => x.trim()).filter((slug) => foods.getFood(slug));
+                    const pantry = [...new Set(sent)].slice(0, store.HOUSEHOLD_PANTRY_MAX);
+                    // A pantry-only edit without a rendered revision merges additions so two disjoint forms
+                    // cannot erase each other; rendered forms carry their revision and replace exactly.
+                    const merge = !revision && (section === 'pantry' || !savePreferences);
+                    await store.setHouseholdPantry(s, row.id, ownerOf(req), pantry, undefined, { expectedRevision: revision, merge });
+                }
+            } catch (err) {
+                if (err && err.code === 'food.household.stale') {
+                    return res.status(409).type('text/plain').send('The household shared space changed since you opened it. Reload the plan and try again.');
+                }
+                throw err;
             }
             return res.redirect(303, `/plan/p/${row.id}?saved=household#household-space`);
         }

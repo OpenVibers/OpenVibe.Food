@@ -143,6 +143,44 @@ function serviceToken(t, cap) {
             assert.ok(!leePage.text.includes('Sam note.'), 'no private note leaks to the revoked member');
         });
 
+        await check('disjoint pantry forms keep both additions or refuse a stale revision, and identical notes keep the first author', async () => {
+            const posted = await t.get('/plan', { as: kim, method: 'POST', form: { people: '2', days: '3', title: 'Concurrent household' }, headers: SAME });
+            const id = new URL(posted.headers.get('location'), t.base).searchParams.get('saved');
+            const shared = await t.get(`/plan/p/${id}/share`, { as: kim, method: 'POST', form: {}, headers: SAME });
+            const secret = (/\/plan\/join\/([A-Za-z0-9_-]{43})/.exec(shared.text) || [])[1];
+            await t.get(`/plan/join/${secret}`, { as: lee, method: 'POST', form: {}, headers: SAME });
+            await t.get(`/api/v1/plans/${id}/household`, { as: kim, method: 'PUT', headers: SAME, json: { pantry: ['canned-beans', 'white-rice'], preferences: 'Old note.' } });
+
+            // A rendered form carries the revision it was built from: the second stale form is refused.
+            const page = await t.get(`/plan/p/${id}`, { as: kim });
+            const revisions = [...page.text.matchAll(/<input type="hidden" name="revision" value="([^"]+)"/g)].map((m) => m[1]);
+            assert.strictEqual(revisions.length, 2, 'both shared-space forms carry their revision');
+            const pantryRev = revisions[1];
+            const first = await t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME, form: { section: 'pantry', revision: pantryRev, pantry: ['canned-beans', 'oatmeal', 'white-rice'] } });
+            assert.strictEqual(first.status, 303, first.text);
+            const stale = await t.get(`/plan/p/${id}/household`, { as: lee, method: 'POST', headers: SAME, form: { section: 'pantry', revision: pantryRev, pantry: ['canned-beans', 'dried-beans', 'white-rice'] } });
+            assert.strictEqual(stale.status, 409, 'a stale pantry revision is refused rather than erasing the other edit');
+            assert.deepStrictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: kim })).json().pantry, ['canned-beans', 'oatmeal', 'white-rice']);
+
+            // Pantry-only edits without a rendered revision merge disjoint additions in either order.
+            for (const [a, b] of [[['oatmeal', 'canned-beans'], ['dried-beans', 'canned-beans']], [['dried-beans', 'canned-beans'], ['oatmeal', 'canned-beans']]]) {
+                await t.get(`/api/v1/plans/${id}/household`, { as: kim, method: 'PUT', headers: SAME, json: { pantry: ['canned-beans'] } });
+                await t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME, form: { section: 'pantry', pantry: a } });
+                await t.get(`/plan/p/${id}/household`, { as: lee, method: 'POST', headers: SAME, form: { section: 'pantry', pantry: b } });
+                assert.deepStrictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: kim })).json().pantry, ['canned-beans', 'dried-beans', 'oatmeal']);
+            }
+
+            // Overlapping identical note saves are a no-op after the first, keeping its author and time.
+            await t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME, form: { section: 'preferences', preferences: 'Shared note.' } });
+            const before = await t.ctx.s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [id]);
+            const replies = await Promise.all([
+                t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME, form: { section: 'preferences', preferences: 'Shared note.' } }),
+                t.get(`/plan/p/${id}/household`, { as: lee, method: 'POST', headers: SAME, form: { section: 'preferences', preferences: 'Shared note.' } }),
+            ]);
+            assert.deepStrictEqual(replies.map((r) => r.status), [303, 303]);
+            assert.deepStrictEqual(await t.ctx.s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [id]), before);
+        });
+
         await check('the household AI context carries only this household shared space', async () => {
             const posted = await t.get('/plan', { as: kim, method: 'POST', form: { people: '2', days: '3', title: 'Our week' }, headers: SAME });
             const id = new URL(posted.headers.get('location'), t.base).searchParams.get('saved');
