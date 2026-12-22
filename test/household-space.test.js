@@ -181,6 +181,127 @@ function serviceToken(t, cap) {
             assert.deepStrictEqual(await t.ctx.s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [id]), before);
         });
 
+        await check('rendered pantry and preferences values and revisions stay from one read in both read orders', async () => {
+            const posted = await t.get('/plan', { as: kim, method: 'POST', form: { people: '2', days: '3', title: 'Snapshot household' }, headers: SAME });
+            const id = new URL(posted.headers.get('location'), t.base).searchParams.get('saved');
+            const shared = await t.get(`/plan/p/${id}/share`, { as: kim, method: 'POST', form: {}, headers: SAME });
+            const secret = (/\/plan\/join\/([A-Za-z0-9_-]{43})/.exec(shared.text) || [])[1];
+            await t.get(`/plan/join/${secret}`, { as: lee, method: 'POST', form: {}, headers: SAME });
+            const api = async (body) => await t.get(`/api/v1/plans/${id}/household`, { as: kim, method: 'PUT', headers: SAME, json: body });
+            await api({ pantry: ['canned-beans', 'white-rice'], preferences: 'Old note.' });
+
+            const store = require('../server/food/store');
+            const orig = {
+                getHouseholdPantry: store.getHouseholdPantry, householdPantryRevision: store.householdPantryRevision,
+                householdPantryState: store.householdPantryState, setHouseholdPantry: store.setHouseholdPantry,
+                getHouseholdPreferences: store.getHouseholdPreferences, householdPreferencesRevision: store.householdPreferencesRevision,
+                householdPreferencesState: store.householdPreferencesState, setHouseholdPreferences: store.setHouseholdPreferences,
+            };
+            const restore = () => Object.assign(store, orig);
+            const formOf = (text, section) => {
+                const re = new RegExp(`<form[^>]*class="[^"]*household-${section}-form"[^>]*>([\\s\\S]*?)<\\/form>`);
+                const m = re.exec(text);
+                assert.ok(m, `${section} rendered form`);
+                const revision = (/name="revision" value="([^"]*)"/.exec(m[1]) || [])[1];
+                if (section === 'pantry') return { revision, checked: [...m[1].matchAll(/name="pantry" value="([^"]+)" checked/g)].map((x) => x[1]) };
+                return { revision, preferences: (/<textarea[^>]*name="preferences"[^>]*>([\s\S]*?)<\/textarea>/.exec(m[1]) || [])[1] || '' };
+            };
+            try {
+                // Pantry: dummy edit between the read of the list and the read of the revision in either order.
+                for (const order of ['value-first', 'revision-first']) {
+                    await api({ pantry: ['canned-beans', 'white-rice'] });
+                    let edit = null;
+                    const editPantry = () => edit || (edit = orig.setHouseholdPantry(t.ctx.s, id, `user:${kim.subject}`, ['canned-beans', 'oatmeal', 'white-rice']));
+                    if (order === 'value-first') {
+                        store.getHouseholdPantry = async (session, planId) => {
+                            const value = await orig.getHouseholdPantry(session, planId);
+                            if (planId === id) await editPantry();
+                            return value;
+                        };
+                        store.householdPantryRevision = async (session, planId) => {
+                            if (planId === id) await editPantry();
+                            return orig.householdPantryRevision(session, planId);
+                        };
+                        store.householdPantryState = async (session, planId) => {
+                            const state = await orig.householdPantryState(session, planId);
+                            if (planId === id) await editPantry();
+                            return state;
+                        };
+                    } else {
+                        store.householdPantryRevision = async (session, planId) => {
+                            const revision = await orig.householdPantryRevision(session, planId);
+                            if (planId === id) await editPantry();
+                            return revision;
+                        };
+                        store.getHouseholdPantry = async (session, planId) => {
+                            if (planId === id) await editPantry();
+                            return orig.getHouseholdPantry(session, planId);
+                        };
+                        store.householdPantryState = async (session, planId) => {
+                            if (planId === id) await editPantry();
+                            return orig.householdPantryState(session, planId);
+                        };
+                    }
+                    const page = await t.get(`/plan/p/${id}`, { as: kim });
+                    const form = formOf(page.text, 'pantry');
+                    assert.ok(form.revision, `${order}: rendered pantry revision`);
+                    const saved = await t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME,
+                        form: { section: 'pantry', revision: form.revision, pantry: form.checked } });
+                    const pantry = (await t.get(`/api/v1/plans/${id}/household`, { as: kim })).json().pantry;
+                    assert.ok(pantry.includes('oatmeal') && pantry.includes('canned-beans'),
+                        `${order}: concurrent oatmeal and beans retained (form ${saved.status}, pantry ${JSON.stringify(pantry)})`);
+                    restore();
+                }
+
+                // Preferences: dummy note edit between the read of the note and the read of its revision in either order.
+                for (const order of ['value-first', 'revision-first']) {
+                    await api({ preferences: 'Old note.' });
+                    let edit = null;
+                    const editPreferences = () => edit || (edit = orig.setHouseholdPreferences(t.ctx.s, id, `user:${lee.subject}`, 'New note.'));
+                    if (order === 'value-first') {
+                        store.getHouseholdPreferences = async (session, planId) => {
+                            const value = await orig.getHouseholdPreferences(session, planId);
+                            if (planId === id) await editPreferences();
+                            return value;
+                        };
+                        store.householdPreferencesRevision = async (session, planId) => {
+                            if (planId === id) await editPreferences();
+                            return orig.householdPreferencesRevision(session, planId);
+                        };
+                        store.householdPreferencesState = async (session, planId) => {
+                            const state = await orig.householdPreferencesState(session, planId);
+                            if (planId === id) await editPreferences();
+                            return state;
+                        };
+                    } else {
+                        store.householdPreferencesRevision = async (session, planId) => {
+                            const revision = await orig.householdPreferencesRevision(session, planId);
+                            if (planId === id) await editPreferences();
+                            return revision;
+                        };
+                        store.getHouseholdPreferences = async (session, planId) => {
+                            if (planId === id) await editPreferences();
+                            return orig.getHouseholdPreferences(session, planId);
+                        };
+                        store.householdPreferencesState = async (session, planId) => {
+                            if (planId === id) await editPreferences();
+                            return orig.householdPreferencesState(session, planId);
+                        };
+                    }
+                    const page = await t.get(`/plan/p/${id}`, { as: kim });
+                    const form = formOf(page.text, 'preferences');
+                    assert.ok(form.revision, `${order}: rendered preferences revision`);
+                    const saved = await t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME,
+                        form: { section: 'preferences', revision: form.revision, preferences: form.preferences } });
+                    const note = (await t.get(`/api/v1/plans/${id}/household`, { as: kim })).json().preferences;
+                    assert.strictEqual(note, 'New note.', `${order}: concurrent note edit retained (form ${saved.status})`);
+                    restore();
+                }
+            } finally {
+                restore();
+            }
+        });
+
         await check('the household AI context carries only this household shared space', async () => {
             const posted = await t.get('/plan', { as: kim, method: 'POST', form: { people: '2', days: '3', title: 'Our week' }, headers: SAME });
             const id = new URL(posted.headers.get('location'), t.base).searchParams.get('saved');

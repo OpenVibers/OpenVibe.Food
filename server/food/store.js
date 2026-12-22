@@ -116,11 +116,20 @@ const HOUSEHOLD_PANTRY_MAX = 200;
 const HOUSEHOLD_PREFERENCES_MAX = 1000;
 const householdPantryRows = (s, planId) => s.db.many('SELECT item, added_by, added_at FROM food_household_pantry WHERE plan_id = $1 ORDER BY item', [planId]);
 const revisionOf = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('base64url').slice(0, 24);
+/** The shared pantry items and the revision of that same row set, from one read so a rendered form can never
+ *  pair an older list with a newer revision. */
+async function householdPantryState(s, planId) {
+    const rows = await householdPantryRows(s, planId);
+    return {
+        items: rows.map((r) => r.item),
+        revision: revisionOf(rows.map((r) => [r.item, r.added_by, r.added_at])),
+    };
+}
 /** The revision of the shared pantry (item, who added it, when) a rendered form was built from. */
 async function householdPantryRevision(s, planId) {
-    return revisionOf((await householdPantryRows(s, planId)).map((r) => [r.item, r.added_by, r.added_at]));
+    return (await householdPantryState(s, planId)).revision;
 }
-const getHouseholdPantry = async (s, planId) => (await s.db.many('SELECT item FROM food_household_pantry WHERE plan_id = $1 ORDER BY item', [planId])).map((r) => r.item);
+const getHouseholdPantry = async (s, planId) => (await householdPantryState(s, planId)).items;
 /**
  * Replace the household's shared pantry with exactly this list; items kept keep who added them and when.
  * An optional expectedRevision refuses a stale form, and `merge` preserves concurrent disjoint additions
@@ -158,14 +167,17 @@ async function setHouseholdPantry(s, planId, by, items, at = s.iso(), { expected
     return result;
 }
 const householdPreferencesRow = (s, planId) => s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [planId]);
-const householdPreferencesRevision = async (s, planId) => {
+/** The shared preferences note and the revision of that same row, from one read so a rendered form can never
+ *  pair an older note with a newer revision. */
+async function householdPreferencesState(s, planId) {
     const row = await householdPreferencesRow(s, planId);
-    return revisionOf(row ? [String(row.preferences || ''), row.updated_by || null, row.updated_at || null] : null);
-};
-const getHouseholdPreferences = async (s, planId) => {
-    const row = await householdPreferencesRow(s, planId);
-    return row ? String(row.preferences || '') : '';
-};
+    return {
+        preferences: row ? String(row.preferences || '') : '',
+        revision: revisionOf(row ? [String(row.preferences || ''), row.updated_by || null, row.updated_at || null] : null),
+    };
+}
+const householdPreferencesRevision = async (s, planId) => (await householdPreferencesState(s, planId)).revision;
+const getHouseholdPreferences = async (s, planId) => (await householdPreferencesState(s, planId)).preferences;
 /** Save the household's shared preferences note, owned by the person who last changed it. */
 async function setHouseholdPreferences(s, planId, by, preferences, at = s.iso(), { expectedRevision = null } = {}) {
     const text = String(preferences == null ? '' : preferences).replace(/\r\n?/g, '\n').trim().slice(0, HOUSEHOLD_PREFERENCES_MAX);
@@ -268,8 +280,8 @@ module.exports = {
     insertPlan, planRow, listPlans, deletePlan, planToWire,
     planForViewer, setChatRoom, setShareHash, planByShareHash, listMembers, listSharedPlans, addMember, removeMember, listTicks, tick, untick,
     MEMBERS_MAX, SHARED_PLANS_MAX, HOUSEHOLD_PANTRY_MAX, HOUSEHOLD_PREFERENCES_MAX,
-    getHouseholdPantry, setHouseholdPantry, householdPantryRevision,
-    getHouseholdPreferences, setHouseholdPreferences, householdPreferencesRevision, householdAccess,
+    getHouseholdPantry, setHouseholdPantry, householdPantryRevision, householdPantryState,
+    getHouseholdPreferences, setHouseholdPreferences, householdPreferencesRevision, householdPreferencesState, householdAccess,
     getPantry, pantryRows, setPantry, addPantryItem,
     insertRecipeSuggestion, recipeSuggestionRow, listRecipeSuggestions, countRecipeSuggestionsSince, recipeSuggestionToWire,
 };

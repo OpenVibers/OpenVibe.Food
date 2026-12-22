@@ -486,13 +486,15 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const audience = got.audience || (row.share_hash ? 'link' : 'private');
         const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
         const canUseHousehold = await store.householdAccess(s, signedIn(req) ? ownerOf(req) : null, row.id, { sharing: ctx.sharing });
-        const [members, ticks, sharedPantry, sharedPreferences, pantryRevision, preferencesRevision] = await Promise.all([
+        const [members, ticks, pantryState, preferencesState] = await Promise.all([
             store.listMembers(s, row.id), store.listTicks(s, row.id),
-            canUseHousehold ? store.getHouseholdPantry(s, row.id) : Promise.resolve([]),
-            canUseHousehold ? store.getHouseholdPreferences(s, row.id) : Promise.resolve(''),
-            canUseHousehold ? store.householdPantryRevision(s, row.id) : Promise.resolve(''),
-            canUseHousehold ? store.householdPreferencesRevision(s, row.id) : Promise.resolve(''),
+            canUseHousehold ? store.householdPantryState(s, row.id) : Promise.resolve({ items: [], revision: '' }),
+            canUseHousehold ? store.householdPreferencesState(s, row.id) : Promise.resolve({ preferences: '', revision: '' }),
         ]);
+        const sharedPantry = pantryState.items;
+        const pantryRevision = pantryState.revision;
+        const sharedPreferences = preferencesState.preferences;
+        const preferencesRevision = preferencesState.revision;
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
         const sharedPeople = ctx.sharing && role === 'owner' ? await ctx.sharing.membersOf(ownerOf(req), row.id).catch(() => []) : [];
