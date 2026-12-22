@@ -16,10 +16,12 @@ const appIcon = require('openvibe-shared/app-icon');
 const frame = require('openvibe-shared/frame');
 const shell = require('openvibe-shared/shell');
 const seo = require('openvibe-shared/seo');
+const { linkHeaderTags } = require('openvibe-shared/agent-layer');
 const cache = require('openvibe-shared/cache-policy');
 const { html, raw, esc } = require('./html');
 const { foldBlock } = require('./short');
 const { TWIN_PATH_RE } = require('../agent-pages');
+const seoPages = require('../seo-pages');
 
 const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Food';
@@ -37,6 +39,24 @@ const NAV = [
     { label: 'Food list', href: '/foods', more: true },
     { label: 'Delivery', href: '/delivery', more: true },
 ];
+
+
+/** The Markdown twin links for this page view, including its query (without ?format=markdown). */
+function twinLinksFor(o, described, status) {
+    const personal = o.viewer && o.viewer.kind === 'user';
+    const allowed = o.twin !== undefined ? Boolean(o.twin) : Boolean(o.index);
+    if (personal || status === 404 || !allowed) return null;
+    const raw = String(o.path || '/');
+    const qi = raw.indexOf('?');
+    const rawPath = qi >= 0 ? raw.slice(0, qi) : raw;
+    const rawQuery = qi >= 0 ? raw.slice(qi + 1) : '';
+    const pathname = rawPath.replace(/\/+$/, '') || '/';
+    if (!TWIN_PATH_RE.test(pathname)) return null;
+    const query = rawQuery.split('&').filter(Boolean).filter((part) => part.split('=')[0] !== 'format').join('&');
+    const base = String(o.config.baseUrl).replace(/\/+$/, '');
+    const baseUrl = described ? described.url : `${base}${pathname === '/' ? '/' : pathname}`;
+    return linkHeaderTags(`${baseUrl}${query ? `?${query}` : ''}`, '/llms.txt');
+}
 
 const hashes = new Map();
 function assetVersion(rel) {
@@ -61,10 +81,16 @@ function renderPage(o) {
     const viewer = o.viewer || { kind: 'anonymous' };
     const signedIn = viewer.kind === 'user';
     const pathNow = o.path || '/';
+    const pathname = pathNow.split('?')[0] || '/';
     const loginNext = encodeURIComponent(pathNow);
-    const canonical = `${o.config.baseUrl}${pathNow.split('?')[0]}`;
-    // A public page names its Markdown twin (openvibe-shared/agent-layer); a signed-in page and a 404 do not.
-    const hasTwin = TWIN_PATH_RE.test(canonical.slice(String(o.config.baseUrl).length)) && o.status !== 404;
+    const described = o.described !== undefined ? o.described
+        : (o.index && o.status !== 404 ? seoPages.describePage({ path: pathname, baseUrl: o.config.baseUrl, title: o.title, answer: o.answer }) : null);
+    const canonical = described ? described.url : `${o.config.baseUrl}${pathNow.split('?')[0]}`;
+    // A public page names its Markdown twin when its route allows a public twin (indexable by default; the
+    // public noindex recipe pages opt in) and the twin path exists. A signed-in page, a 404 and excluded views
+    // (comparisons, filters, incomplete recalls) name none. The links include the view's query, not ?format.
+    const status = o.status || 200;
+    const twinLinks = o.twinLinks !== undefined ? o.twinLinks : twinLinksFor(o, described, status);
     const nav = {
         service: 'food',
         apiBase: NETWORK_URL,
@@ -87,6 +113,7 @@ function renderPage(o) {
         : '';
     const scripts = (o.scripts || []).map((rel) => html`<script src="${asset(rel)}" defer></script>`);
     const headLines = [
+        twinLinks ? twinLinks.head : '',
         `<meta name="referrer" content="${o.noReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}">`,
         appIcon.headTags({ site: 'food' }),
         seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', json: '/feed.json', title: 'OpenVibe.Food: new recipes' }),
@@ -102,15 +129,15 @@ function renderPage(o) {
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
-        title: o.title || `${SITE_NAME}: ${TAGLINE}`,
+        title: described ? described.title : (o.title || `${SITE_NAME}: ${TAGLINE}`),
         titleSuffix: o.title ? ` · ${SITE_NAME}` : '',
         siteName: SITE_NAME,
-        description: o.description || `${SITE_NAME} — ${TAGLINE}`,
+        description: described ? described.answer : (o.description || `${SITE_NAME} — ${TAGLINE}`),
         canonical,
-        agentLayer: hasTwin,
+        agentLayer: false,
         llms: '/llms.txt',
-        robots: o.index ? 'index, follow' : 'noindex, nofollow',
-        jsonLd: (o.jsonLd || []).filter(Boolean),
+        robots: described ? described.robots : (o.index ? 'index, follow' : 'noindex, nofollow'),
+        jsonLd: [...(described ? described.jsonLd : []), ...(o.jsonLd || []).filter(Boolean)],
         home: '/',
         navLinks: NAV,
         navbar: nav,
@@ -139,8 +166,17 @@ function send(res, status, o) {
     // A page rendered for a signed-in person names them in the account bar: never shared caches.
     const personal = o.viewer && o.viewer.kind === 'user';
     if (!res.get('Cache-Control')) res.set('Cache-Control', !personal && o.cache ? o.cache : cache.htmlHeaders({ private: true }));
-    res.set('Vary', 'Cookie');
-    res.status(status).type('html').send(renderPage({ ...o, status }));
+    // The same address can serve signed-out Markdown, and HTML still varies with the session cookie.
+    res.set('Vary', 'Cookie, Accept');
+    const described = o.described !== undefined ? o.described
+        : (o.index && status !== 404
+            ? seoPages.describePage({ path: (o.path || '/').split('?')[0] || '/', baseUrl: o.config.baseUrl, title: o.title, answer: o.answer })
+            : null);
+    const twinLinks = o.twinLinks !== undefined ? o.twinLinks : twinLinksFor(o, described, status);
+    // The Link header names the same Markdown twin and llms.txt as the page head.
+    if (twinLinks && twinLinks.header) res.set('Link', twinLinks.header);
+    if (!described || /noindex/i.test(String(described.robots || ''))) res.set('X-Robots-Tag', 'noindex, nofollow');
+    res.status(status).type('html').send(renderPage({ ...o, status, described, twinLinks }));
 }
 
 module.exports = { renderPage, send, asset, assetVersion, setRelease, SITE_NAME, NETWORK_URL, NAV, raw, html };

@@ -14,6 +14,7 @@ const glyphs = require('openvibe-shared/glyphs');
 const seo = require('openvibe-shared/seo');
 const { html, raw, notice, badge } = require('../render/html');
 const { CLASSES, CLASS_TEXT, NOTE, FDA_REPORTS } = require('../food/recalls');
+const seoPages = require('../seo-pages');
 
 const PER_PAGE = 30;
 const CLASS_BADGE = { 'Class I': 'bad', 'Class II': 'warn', 'Class III': '' };
@@ -90,7 +91,8 @@ ${noteBlock()}`,
             ['Reported', date(x.reported_on)],
         ];
         page(req, res, {
-            title: `Recall: ${short(x.product, 70)}`, index: recalls.complete(x), cache: signedIn(req) ? null : publicCache,
+            title: seoPages.recallTitle(x), index: recalls.complete(x), cache: signedIn(req) ? null : publicCache,
+            answer: seoPages.recallAnswer(x),
             description: short(`${x.firm ? `${x.firm}: ` : ''}${x.reason || x.product}`, 160),
             crumbs: [{ label: 'Food recalls', href: '/recalls' }, { label: x.recall_number }],
             jsonLd: [seo.jsonLd.breadcrumbs([{ name: 'Food recalls', url: `${site}/recalls` }, { name: x.recall_number, url: `${site}/recalls/${x.recall_number}` }])],

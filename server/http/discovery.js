@@ -14,32 +14,11 @@ const path = require('path');
 const seo = require('openvibe-shared/seo');
 const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
-const foods = require('../food/foods');
+const seoPages = require('../seo-pages');
 
 const SITE_NAME = 'OpenVibe.Food';
 const DESCRIPTION = 'OpenVibe.Food — What should we eat? Find food banks and budget grocery stores near you, plan meals, and cook from what is in your cupboard.';
 const DISALLOW = ['/auth/', '/api/', '/pantry', '/plan/saved', '/plan/p/', '/plan/join/'];
-
-const PAGE_TEXT = {
-    '/': ['OpenVibe.Food home', 'OpenVibe.Food: What should we eat? Find food near you, plan budget meals and cook from your cupboard.'],
-    '/near': ['Food near you', 'Food banks, soup kitchens, community fridges and budget grocery stores near a place, from OpenStreetMap.'],
-    '/plan': ['Meal plan', 'Plan meals for one person, a couple or a group for up to fourteen days, with a shopping list and an estimated cost.'],
-    '/foods': ['The food list', 'Every food OpenVibe.Food plans with: nutrition per serving and per 100 g, and a typical price band.'],
-    '/recalls': ['Food recalls', 'The FDA\'s food recall reports, newest first: what was recalled, by whom, why, where it was sold and how serious it is (openFDA, public domain).'],
-    '/updates': ['What shipped on OpenVibe.Food', 'This site\'s update log, from the network changelog feed.'],
-    '/boxes': ['Food boxes and meal kits', 'Every meal kit, ready-meal service and food box (produce, meat and fish, snacks, coffee, baby food, dog food) side by side, with the prices their own pages state.'],
-    '/delivery': ['Food delivery', 'Search DoorDash, Uber Eats, Grubhub, Seamless, Caviar and Instacart at once, and compare meal kits.'],
-};
-const SUMMARIES = {
-    '/': 'Find food near you, plan budget meals and cook from what you have.',
-    '/near': 'Food banks and budget grocery stores near a place, from OpenStreetMap.',
-    '/plan': 'A meal plan with a shopping list and an estimated cost.',
-    '/foods': 'Nutrition per serving and per 100 g, and a typical price band, for every food.',
-    '/recalls': 'The FDA\'s food recall reports, newest first.',
-    '/boxes': 'Every meal kit, ready-meal service and food box side by side, with the prices their own pages state.',
-    '/delivery': 'Search the delivery apps at once and compare meal kits.',
-    '/updates': 'What shipped on the site.',
-};
 
 function dayOf(ts) {
     const m = String(ts == null ? '' : ts).match(/^(\d{4}-\d{2}-\d{2})/);
@@ -49,39 +28,16 @@ function siteUpdated() {
     try { return dayOf(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'STATUS.json'), 'utf8')).updated); } catch { return null; }
 }
 
-function homeJsonLd(config) {
-    const site = String(config.baseUrl).replace(/\/+$/, '');
-    return [
-        seo.jsonLd.website({ name: SITE_NAME, url: site, description: DESCRIPTION }),
-        seo.jsonLd.softwareApp({ name: SITE_NAME, url: site, description: DESCRIPTION, category: 'BusinessApplication', keywords: 'food, meal planning, food banks, OpenStreetMap' }),
-        seo.jsonLd.webPage({ name: SITE_NAME, url: `${site}/`, description: DESCRIPTION, siteUrl: site }),
-    ];
-}
-
-/** Every public page, the food pages included (the sitemap and llms-full.txt both read this). */
-const publicPages = () => [
-    { path: '/', changefreq: 'weekly', priority: 1.0 },
-    { path: '/near', changefreq: 'weekly', priority: 0.9 },
-    { path: '/plan', changefreq: 'weekly', priority: 0.9 },
-    { path: '/foods', changefreq: 'weekly', priority: 0.8 },
-    { path: '/recalls', changefreq: 'daily', priority: 0.8 },
-    // 12-15 (the owner: "anything not offered to search engines is offered"): food boxes and delivery are indexable
-    // and were in no sitemap.
-    { path: '/boxes', changefreq: 'weekly', priority: 0.8 },
-    { path: '/delivery', changefreq: 'weekly', priority: 0.7 },
-    { path: '/updates', changefreq: 'daily', priority: 0.5 },
-    ...foods.FOODS.map((f) => ({
-        path: `/foods/${f.slug}`, changefreq: 'monthly', priority: 0.5,
-        title: f.name, text: `${f.name} (${f.group_name})${f.price != null ? `, typically ${f.price} to ${f.price_max} a pack` : ''}. ${SUMMARIES['/foods']}`,
-    })),
-];
-
 function createDiscoveryRoutes(ctx) {
     const { config } = ctx;
     const r = asyncRouter();
     const site = String(config.baseUrl).replace(/\/+$/, '');
     const abs = (p) => `${site}${p}`;
     const TEXT = cache.htmlHeaders({ maxAge: 3600 });
+    const described = (path, note) => {
+        const { llms } = seoPages.describePage({ path, baseUrl: site });
+        return { ...llms, ...(note ? { note } : {}) };
+    };
 
     r.get('/robots.txt', (_req, res) => {
         res.type('text/plain').set('Cache-Control', TEXT).send(
@@ -99,13 +55,13 @@ function createDiscoveryRoutes(ctx) {
             base: site,
             sections: [
                 { title: 'Start here', links: [
-                    { title: 'OpenVibe.Food', url: abs('/'), note: 'What should we eat?' },
-                    { title: 'Food near you', url: abs('/near'), note: 'food banks and budget grocery stores, from OpenStreetMap' },
-                    { title: 'Meal plan', url: abs('/plan'), note: 'a shopping list and an estimated cost' },
-                    { title: 'The food list', url: abs('/foods'), note: 'nutrition and typical prices' },
-                    { title: 'Food recalls', url: abs('/recalls'), note: 'the FDA\'s food recall reports through OpenVibe.Sources, newest first, by product, company, class and state' },
-                    { title: 'Recipe library', url: abs('/recipes/library'), note: 'budget recipes written by OpenVibe.AI from the food list, each with what to buy and its typical cost; a recipe a person checked is marked so' },
-                    { title: 'What shipped on OpenVibe.Food', url: abs('/updates') },
+                    described('/'),
+                    described('/near'),
+                    described('/plan'),
+                    described('/foods'),
+                    described('/recalls'),
+                    described('/recipes/library'),
+                    described('/updates'),
                 ] },
                 { title: 'API', links: [{ title: 'The API', url: abs('/api/v1/foods'), note: 'JSON: places, foods, plans, pantry' }] },
             ],
@@ -121,29 +77,37 @@ function createDiscoveryRoutes(ctx) {
         }));
     });
 
-    r.get('/llms-full.txt', (_req, res) => {
-        const pages = publicPages().map((p) => ({
-            url: p.path,
-            title: p.title || PAGE_TEXT[p.path][0],
-            text: p.text || PAGE_TEXT[p.path][1],
-        }));
-        res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsFull({
-            site: SITE_NAME,
-            summary: 'Every public page of OpenVibe.Food, one entry each.',
-            base: site,
-            maxBytes: 64 * 1024,
-            sections: [{ title: 'Pages', pages }],
-        }));
+    const allEntries = async () => {
+        // Each source is optional: a failed recall or recipe lookup leaves the static pages, foods, boxes and the
+        // other healthy source available instead of turning /sitemap.xml and /llms-full.txt into a 500.
+        const safe = async (fn) => { try { return await fn(); } catch { return []; } };
+        const [recalls, recipes] = await Promise.all([
+            ctx.recalls ? safe(() => ctx.recalls.indexed()) : [],
+            ctx.library ? safe(() => ctx.library.reviewed()) : [],
+        ]);
+        return { baseUrl: site, updated: siteUpdated(), recalls, recipes };
+    };
+
+    r.get('/llms-full.txt', (_req, res, next) => {
+        void (async () => {
+            const pages = seoPages.llmsPages(await allEntries());
+            res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsFull({
+                site: SITE_NAME,
+                summary: 'Every public page of OpenVibe.Food, one entry each.',
+                base: site,
+                maxBytes: 64 * 1024,
+                sections: [{ title: 'Pages', pages }],
+            }));
+        })().catch(next);
     });
 
-    r.get('/sitemap.xml', async (_req, res) => {
-        const lastmod = siteUpdated();
-        const urls = publicPages().map((e) => ({ loc: abs(e.path), ...(lastmod ? { lastmod } : {}), changefreq: e.changefreq, priority: e.priority }));
-        // Every recall that says what and why; its date is the day the FDA reported it.
-        if (ctx.recalls) for (const x of await ctx.recalls.indexed()) urls.push({ loc: abs(`/recalls/${x.recall_number}`), ...(x.reported_on ? { lastmod: String(x.reported_on).slice(0, 10) } : {}), changefreq: 'weekly', priority: 0.6 });
-        // Library recipes a person checked (the others are noindex until then).
-        if (ctx.library) for (const x of await ctx.library.reviewed()) urls.push({ loc: abs(`/recipes/library/${x.slug}`), lastmod: String(x.reviewed_at || x.created_at).slice(0, 10), changefreq: 'monthly', priority: 0.6 });
-        res.type('application/xml').set('Cache-Control', TEXT).send(seo.sitemapXml(urls));
+    r.get('/sitemap.xml', (_req, res, next) => {
+        void (async () => {
+            // Every public page's sitemap entry comes from its seo-types description (server/seo-pages.js); the
+            // data dates (STATUS.json, recall report days, recipe check days) are lastmod hints.
+            const urls = seoPages.sitemapEntries(await allEntries());
+            res.type('application/xml').set('Cache-Control', TEXT).send(seo.sitemapXml(urls));
+        })().catch(next);
     });
 
     // New recipes: published recipes from the library, newest first, through seo.feedXml. Hidden ones never.
@@ -191,4 +155,4 @@ function createDiscoveryRoutes(ctx) {
     return r;
 }
 
-module.exports = { createDiscoveryRoutes, homeJsonLd, publicPages, DESCRIPTION, SITE_NAME };
+module.exports = { createDiscoveryRoutes, DESCRIPTION, SITE_NAME };

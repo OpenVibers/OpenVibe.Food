@@ -114,7 +114,8 @@ function createRecalls({ config, s, fetchImpl = globalThis.fetch, log = console,
     // A recall that names the product and says why: enough to be a page of its own in a search engine. One rule, twice.
     const MIN_TEXT = 20;
     const complete = (x) => Boolean(x && String(x.product || '').length >= MIN_TEXT && String(x.reason || '').length >= MIN_TEXT);
-    const indexed = () => s.db.many(`SELECT recall_number, reported_on FROM food_recalls WHERE length(product) >= $1 AND length(coalesce(reason, '')) >= $1 ORDER BY reported_on DESC NULLS LAST, recall_number LIMIT 20000`, [MIN_TEXT]);
+    // Search and crawler summaries need the actual product and reason, not only the recall number and date.
+    const indexed = () => s.db.many(`SELECT recall_number, reported_on, product, reason, firm, classification FROM food_recalls WHERE length(product) >= $1 AND length(coalesce(reason, '')) >= $1 ORDER BY reported_on DESC NULLS LAST, recall_number LIMIT 20000`, [MIN_TEXT]);
 
     /** Filters shared by list() and count(): words (product, firm, reason), a class, a state. */
     function where({ q, classification, state } = {}) {

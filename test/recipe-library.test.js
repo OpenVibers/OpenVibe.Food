@@ -93,9 +93,10 @@ function aiStub() {
             assert.match(reviewed.text, /<meta name="robots" content="index/);
             assert.ok(reviewed.text.includes('checked this one'));
             // The node is the page: its title, the ingredients and steps it lists, and nothing the page does not have.
-            assert.strictEqual((reviewed.text.match(/application\/ld\+json/g) || []).length, 1, 'one JSON-LD script per page');
-            const recipe = [...reviewed.text.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
-                .map((m) => JSON.parse(m[1])).find((x) => x['@type'] === 'Recipe');
+            const nodes = [...reviewed.text.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+                .map((m) => JSON.parse(m[1])).flatMap((b) => (b['@graph'] || [b]));
+            assert.ok(nodes.some((x) => x['@type'] === 'WebPage'), 'the described page JSON-LD is present');
+            const recipe = nodes.find((x) => x['@type'] === 'Recipe');
             assert.ok(recipe, 'no Recipe JSON-LD on a reviewed recipe');
             assert.strictEqual(recipe.name, 'Beans and rice 1');
             assert.strictEqual(recipe.url, 'https://openvibe.food/recipes/library/beans-and-rice-1');
