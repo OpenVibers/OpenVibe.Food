@@ -57,6 +57,17 @@ async function get(port, path) {
         assert.ok(warns.length >= 1, 'the half-configured env is logged');
 
         process.env.ANALYTICS_VISITOR_KEY = VISITOR_KEY;
+        const noCredsWarnings = [];
+        const ingestEnv = { ANALYTICS_INGEST_URL: 'https://network.test/api/v1/analytics/ingest', ANALYTICS_VISITOR_KEY: VISITOR_KEY };
+        assert.strictEqual(createAnalyticsCollector({
+            config: { ...CONFIG, oauth: { clientId: 'food', clientSecret: '' } }, fetchImpl: () => { throw new Error('no fetch'); },
+            env: ingestEnv, log: { warn: (m) => noCredsWarnings.push(String(m)), log() {}, error() {} },
+        }), null, 'missing OAuth secret: no collector mounted');
+        assert.ok(noCredsWarnings.length >= 1, 'missing service credentials are warned about');
+        assert.strictEqual(createAnalyticsCollector({
+            config: { ...CONFIG, networkInternalUrl: '' }, fetchImpl: () => { throw new Error('no fetch'); },
+            env: ingestEnv, log: silent,
+        }), null, 'missing Network internal URL: no collector mounted');
         const calls = { tokens: [], ingest: [] };
         const collector = builder({ fetchImpl: fakeFetch(calls) });
         assert.ok(collector, 'configured env: collector built');
