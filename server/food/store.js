@@ -110,6 +110,40 @@ async function addMember(s, planId, member, name, at) {
 }
 const removeMember = (s, planId, member) => s.db.exec('DELETE FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, member]);
 
+const HOUSEHOLD_PANTRY_MAX = 200;
+const HOUSEHOLD_PREFERENCES_MAX = 1000;
+const getHouseholdPantry = async (s, planId) => (await s.db.many('SELECT item FROM food_household_pantry WHERE plan_id = $1 ORDER BY item', [planId])).map((r) => r.item);
+/** Replace the household's shared pantry with exactly this list; items kept keep who added them and when. */
+async function setHouseholdPantry(s, planId, by, items, at = s.iso()) {
+    const wanted = [...new Set(items)].slice(0, HOUSEHOLD_PANTRY_MAX);
+    await s.tx(async () => {
+        const existing = await s.db.many('SELECT item, added_by, added_at FROM food_household_pantry WHERE plan_id = $1', [planId]);
+        const kept = new Map(existing.map((r) => [r.item, r]));
+        await s.db.query('DELETE FROM food_household_pantry WHERE plan_id = $1', [planId]);
+        for (const item of wanted) {
+            const old = kept.get(item);
+            await s.db.query(
+                'INSERT INTO food_household_pantry (plan_id, item, added_by, added_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+                [planId, item, old ? old.added_by : by, old ? old.added_at : at]);
+        }
+    });
+    return wanted.slice().sort();
+}
+const householdPreferencesRow = (s, planId) => s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [planId]);
+const getHouseholdPreferences = async (s, planId) => {
+    const row = await householdPreferencesRow(s, planId);
+    return row ? String(row.preferences || '') : '';
+};
+/** Save the household's shared preferences note, owned by the person who last changed it. */
+async function setHouseholdPreferences(s, planId, by, preferences, at = s.iso()) {
+    const text = String(preferences == null ? '' : preferences).replace(/\r\n?/g, '\n').trim().slice(0, HOUSEHOLD_PREFERENCES_MAX);
+    await s.db.query(
+        `INSERT INTO food_household_preferences (plan_id, preferences, updated_by, updated_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (plan_id) DO UPDATE SET preferences = EXCLUDED.preferences, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
+        [planId, text, by, at]);
+    return text;
+}
+
 const listTicks = (s, planId) => s.db.many('SELECT item, ticked_by, name, ticked_at FROM food_plan_ticks WHERE plan_id = $1', [planId]);
 const tick = (s, planId, item, by, name, at) => s.db.exec(
     `INSERT INTO food_plan_ticks (plan_id, item, ticked_by, name, ticked_at) VALUES ($1, $2, $3, $4, $5)
@@ -165,7 +199,8 @@ module.exports = {
     cacheGet, cachePut, cachePrune, startCachePrune,
     insertPlan, planRow, listPlans, deletePlan, planToWire,
     planForViewer, setChatRoom, setShareHash, planByShareHash, listMembers, listSharedPlans, addMember, removeMember, listTicks, tick, untick,
-    MEMBERS_MAX, SHARED_PLANS_MAX,
+    MEMBERS_MAX, SHARED_PLANS_MAX, HOUSEHOLD_PANTRY_MAX, HOUSEHOLD_PREFERENCES_MAX,
+    getHouseholdPantry, setHouseholdPantry, getHouseholdPreferences, setHouseholdPreferences,
     getPantry, pantryRows, setPantry, addPantryItem,
     insertRecipeSuggestion, recipeSuggestionRow, listRecipeSuggestions, countRecipeSuggestionsSince, recipeSuggestionToWire,
 };

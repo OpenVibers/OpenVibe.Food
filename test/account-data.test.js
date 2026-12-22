@@ -54,12 +54,14 @@ async function makeRows(t, subject, title) {
     await foodStore.insertRecipeSuggestion(s, { id: s.newId('rcp'), subject_id: `user:${subject}`, created_at: s.iso(), ask: `ask-${title}`, people: 2, ai_run_id: 'run_1', recipes: [{ title }] });
 }
 
-/** Plan together: A joins B's household and ticks an item off B's shopping list. */
+/** Plan together: A joins B's household, shares its space, and ticks an item off B's shopping list. */
 async function joinB(t) {
     const s = t.ctx.s;
     const bPlan = (await s.db.maybe('SELECT id FROM food_plans WHERE owner = $1', [`user:${B}`])).id;
     await foodStore.addMember(s, bPlan, `user:${A}`, 'Person A', s.iso());
     await foodStore.tick(s, bPlan, 'oats', `user:${A}`, 'Person A', s.iso());
+    await foodStore.setHouseholdPantry(s, bPlan, `user:${A}`, ['canned-beans']);
+    await foodStore.setHouseholdPreferences(s, bPlan, `user:${A}`, 'No peanuts; cheap dinners.');
     return bPlan;
 }
 
@@ -97,9 +99,11 @@ async function joinB(t) {
             assert.ok(part, 'the part was pushed to Network');
             assert.strictEqual(part.auth, 'Bearer tok_food', 'with this service\'s own token');
             assert.strictEqual(part.body.subject, A);
-            assert.deepStrictEqual(part.body.files.map((f) => f.name).sort(), ['households.json', 'pantry.json', 'plans.json', 'recipe-suggestions.json', 'shopping-ticks.json']);
+            assert.deepStrictEqual(part.body.files.map((f) => f.name).sort(), ['household-pantry.json', 'household-preferences.json', 'households.json', 'pantry.json', 'plans.json', 'recipe-suggestions.json', 'shopping-ticks.json']);
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'households.json').content.map((m) => m.plan_id), [bPlan], 'the household A joined');
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'shopping-ticks.json').content.map((x) => x.item), ['oats'], 'what A ticked');
+            assert.deepStrictEqual(part.body.files.find((f) => f.name === 'household-pantry.json').content.map((x) => x.item), ['canned-beans'], 'the shared pantry item A added');
+            assert.deepStrictEqual(part.body.files.find((f) => f.name === 'household-preferences.json').content.map((x) => x.preferences), ['No peanuts; cheap dinners.'], 'the preferences A edited');
             const plans = part.body.files.find((f) => f.name === 'plans.json').content;
             assert.strictEqual(plans.length, 1);
             assert.strictEqual(plans[0].title, 'person-a');
@@ -130,10 +134,12 @@ async function joinB(t) {
             assert.strictEqual(await gone(B), 1, 'someone else\'s plan stays');
             assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_plan_members WHERE plan_id = $1', [bPlan]), 0, 'A left B\'s household');
             assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_plan_ticks WHERE plan_id = $1', [bPlan]), 0, 'A\'s tick on B\'s list is gone');
+            assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_household_pantry WHERE plan_id = $1', [bPlan]), 0, 'the shared pantry item A added is gone');
+            assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_household_preferences WHERE plan_id = $1', [bPlan]), 0, 'the preferences A last edited are gone');
 
             const confirmation = stub.calls.find((c) => c.url === `/internal/account-deletions/${DEL}/confirmations`);
             assert.ok(confirmation, 'the confirmation was sent');
-            assert.deepStrictEqual(confirmation.body.erased, { food_plans: 1, food_pantry: 1, food_recipe_suggestions: 1, food_plan_members: 1, food_plan_ticks: 1 });
+            assert.deepStrictEqual(confirmation.body.erased, { food_plans: 1, food_pantry: 1, food_recipe_suggestions: 1, food_plan_members: 1, food_plan_ticks: 1, food_household_pantry: 1, food_household_preferences: 1 });
             assert.deepStrictEqual(confirmation.body.retained, {});
             assert.ok(!Number.isNaN(Date.parse(confirmation.body.completed_at)));
 
