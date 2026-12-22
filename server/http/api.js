@@ -163,7 +163,7 @@ function createApi(ctx) {
     const householdFor = async (req, res) => {
         const got = PLAN_ID.test(req.params.id) ? await store.planForViewer(s, req.principal.requester, req.params.id, { sharing: ctx.sharing }) : null;
         if (!got) { fail(req, res, 404, 'food.plan.not_found', 'No such plan.'); return null; }
-        if (got.role !== 'owner' && got.role !== 'member') {
+        if (!await store.householdAccess(s, req.principal.requester, req.params.id, { sharing: ctx.sharing })) {
             fail(req, res, 403, 'food.household.member_only', 'Only people in this household can open its shared pantry and preferences.');
             return null;
         }

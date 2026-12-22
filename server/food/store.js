@@ -137,11 +137,34 @@ const getHouseholdPreferences = async (s, planId) => {
 /** Save the household's shared preferences note, owned by the person who last changed it. */
 async function setHouseholdPreferences(s, planId, by, preferences, at = s.iso()) {
     const text = String(preferences == null ? '' : preferences).replace(/\r\n?/g, '\n').trim().slice(0, HOUSEHOLD_PREFERENCES_MAX);
+    const existing = await householdPreferencesRow(s, planId);
+    if (existing && String(existing.preferences || '') === text) return text;
+    if (!existing && !text) return text;
     await s.db.query(
         `INSERT INTO food_household_preferences (plan_id, preferences, updated_by, updated_at) VALUES ($1, $2, $3, $4)
          ON CONFLICT (plan_id) DO UPDATE SET preferences = EXCLUDED.preferences, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`,
         [planId, text, by, at]);
     return text;
+}
+
+/**
+ * Whether this viewer may use the household's private shared space right now. The owner always can; a
+ * Specific-people editor can while their current share grant allows editing; a join-link household member can
+ * while the plan is still the Specific-people household its link invited them into. A removed member, an old
+ * join link, or an audience change away from Specific people (revocation) closes it even if a legacy membership
+ * row still lets the person open/tick the plan itself.
+ */
+async function householdAccess(s, viewer, planId, { sharing = null } = {}) {
+    if (!viewer) return false;
+    const row = await s.db.maybe('SELECT owner FROM food_plans WHERE id = $1', [planId]);
+    if (!row) return false;
+    if (row.owner === viewer) return true;
+    const memberRow = await s.db.maybe('SELECT 1 AS ok FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, viewer]);
+    if (!sharing) return Boolean(memberRow);
+    const audience = await sharing.audienceOf(planId).catch(() => null);
+    if (!audience) return false;
+    if (await sharing.canEdit(viewer, planId).catch(() => false)) return true;
+    return audience === 'people' && Boolean(memberRow);
 }
 
 const listTicks = (s, planId) => s.db.many('SELECT item, ticked_by, name, ticked_at FROM food_plan_ticks WHERE plan_id = $1', [planId]);
@@ -200,7 +223,7 @@ module.exports = {
     insertPlan, planRow, listPlans, deletePlan, planToWire,
     planForViewer, setChatRoom, setShareHash, planByShareHash, listMembers, listSharedPlans, addMember, removeMember, listTicks, tick, untick,
     MEMBERS_MAX, SHARED_PLANS_MAX, HOUSEHOLD_PANTRY_MAX, HOUSEHOLD_PREFERENCES_MAX,
-    getHouseholdPantry, setHouseholdPantry, getHouseholdPreferences, setHouseholdPreferences,
+    getHouseholdPantry, setHouseholdPantry, getHouseholdPreferences, setHouseholdPreferences, householdAccess,
     getPantry, pantryRows, setPantry, addPantryItem,
     insertRecipeSuggestion, recipeSuggestionRow, listRecipeSuggestions, countRecipeSuggestionsSince, recipeSuggestionToWire,
 };

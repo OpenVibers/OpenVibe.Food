@@ -23,6 +23,7 @@ function serviceToken(t, cap) {
     const kim = t.network.addUser('kim');
     const lee = t.network.addUser('lee');
     const pat = t.network.addUser('pat');
+    const sam = t.network.addUser('sam');
     try {
         await check('a household shared pantry and preferences are member-only through the API and the page', async () => {
             const posted = await t.get('/plan', { as: kim, method: 'POST', form: { people: '2', days: '3', title: 'Our week' }, headers: SAME });
@@ -82,6 +83,64 @@ function serviceToken(t, cap) {
             assert.strictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: pat })).status, 403);
             assert.strictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: pat, method: 'PUT', headers: SAME, json: { preferences: 'takeover' } })).status, 403);
             assert.strictEqual((await t.get(`/plan/p/${id}/household`, { as: pat, method: 'POST', headers: SAME, form: { preferences: 'takeover' } })).status, 403);
+        });
+
+        await check('saving one field keeps the other, authorship stays, and revoked members lose the shared space', async () => {
+            const posted = await t.get('/plan', { as: kim, method: 'POST', form: { people: '3', days: '2', title: 'Our notes' }, headers: SAME });
+            const id = new URL(posted.headers.get('location'), t.base).searchParams.get('saved');
+            await t.get(`/api/v1/plans/${id}/household`, { as: kim, method: 'PUT', headers: SAME, json: { pantry: ['canned-beans', 'white-rice'], preferences: 'No peanuts.' } });
+            const shared = await t.get(`/plan/p/${id}/share`, { as: kim, method: 'POST', form: {}, headers: SAME });
+            const secret = (/\/plan\/join\/([A-Za-z0-9_-]{43})/.exec(shared.text) || [])[1];
+            await t.get(`/plan/join/${secret}`, { as: lee, method: 'POST', form: {}, headers: SAME });
+
+            // Another member adds oatmeal; saving only the note must not replace the pantry.
+            await t.get(`/api/v1/plans/${id}/household`, { as: kim, method: 'PUT', headers: SAME, json: { pantry: ['canned-beans', 'oatmeal', 'white-rice'] } });
+            const note = await t.get(`/plan/p/${id}/household`, { as: lee, method: 'POST', headers: SAME, form: { section: 'preferences', preferences: ' Nut-free. ' } });
+            assert.strictEqual(note.status, 303, note.text);
+            assert.deepStrictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: lee })).json(), { pantry: ['canned-beans', 'oatmeal', 'white-rice'], preferences: 'Nut-free.' });
+            const prefBefore = await t.ctx.s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [id]);
+            assert.strictEqual(prefBefore.updated_by, `user:${lee.subject}`);
+            const oatBefore = await t.ctx.s.db.maybe("SELECT added_by, added_at FROM food_household_pantry WHERE plan_id = $1 AND item = 'oatmeal'", [id]);
+            assert.strictEqual(oatBefore.added_by, `user:${kim.subject}`);
+
+            // Saving only the pantry leaves the note and its author, and kept items keep who added them.
+            const pantry = await t.get(`/plan/p/${id}/household`, { as: kim, method: 'POST', headers: SAME, form: { section: 'pantry', pantry: ['canned-beans', 'oatmeal', 'onion-3lb', 'white-rice'] } });
+            assert.strictEqual(pantry.status, 303, pantry.text);
+            assert.deepStrictEqual(await t.ctx.s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [id]), prefBefore);
+            assert.deepStrictEqual(await t.ctx.s.db.maybe("SELECT added_by, added_at FROM food_household_pantry WHERE plan_id = $1 AND item = 'oatmeal'", [id]), oatBefore);
+
+            // The API's partial save preserves the untouched field too, and resubmitting the same note keeps its author.
+            await t.get(`/api/v1/plans/${id}/household`, { as: kim, method: 'PUT', headers: SAME, json: { preferences: 'No peanuts.' } });
+            assert.deepStrictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: lee })).json(), { pantry: ['canned-beans', 'oatmeal', 'onion-3lb', 'white-rice'], preferences: 'No peanuts.' });
+            const same = await t.get(`/plan/p/${id}/household`, { as: lee, method: 'POST', headers: SAME, form: { section: 'preferences', preferences: 'No peanuts.' } });
+            assert.strictEqual(same.status, 303, same.text);
+            assert.strictEqual((await t.ctx.s.db.maybe('SELECT updated_by FROM food_household_preferences WHERE plan_id = $1', [id])).updated_by, `user:${kim.subject}`);
+
+            const shareCall = (as, o = {}) => t.get(`/api/v1/plan/${encodeURIComponent(id)}/share`, { as, ...o, headers: { 'x-requested-with': 'ov-share', ...(o.headers || {}) } });
+            const setShare = async (body) => {
+                const first = await shareCall(kim);
+                assert.strictEqual(first.status, 200, first.text);
+                const out = await shareCall(kim, { method: 'PUT', json: body, headers: { 'if-match': first.headers.get('etag') } });
+                assert.strictEqual(out.status, 200, out.text);
+            };
+
+            // A Specific-people editor can use the shared space while their share grant is current.
+            await setShare({ audience: 'people', members: [{ name: 'sam', role: 'editor' }] });
+            assert.strictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: sam })).status, 200);
+            assert.strictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: sam, method: 'PUT', headers: SAME, json: { preferences: 'Sam note.' } })).status, 200);
+            await setShare({ audience: 'people', members: [] });
+            assert.ok([403, 404].includes((await t.get(`/api/v1/plans/${id}/household`, { as: sam })).status), 'a removed specific-people member loses the shared space');
+            assert.ok([403, 404].includes((await t.get(`/api/v1/plans/${id}/household`, { as: sam, method: 'PUT', headers: SAME, json: { preferences: 'takeover' } })).status));
+
+            // Moving the audience off Specific people revokes a legacy join-link member's access to the private space.
+            await setShare({ audience: 'private', members: [] });
+            assert.strictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: lee })).status, 403);
+            assert.strictEqual((await t.get(`/api/v1/plans/${id}/household`, { as: lee, method: 'PUT', headers: SAME, json: { preferences: 'takeover' } })).status, 403);
+            assert.strictEqual((await t.get(`/plan/p/${id}/household`, { as: lee, method: 'POST', headers: SAME, form: { section: 'preferences', preferences: 'takeover' } })).status, 403);
+            const leePage = await t.get(`/plan/p/${id}`, { as: lee });
+            assert.strictEqual(leePage.status, 200);
+            assert.ok(!leePage.text.includes('id="household-space"'), 'a revoked member page shows no shared space');
+            assert.ok(!leePage.text.includes('Sam note.'), 'no private note leaks to the revoked member');
         });
 
         await check('the household AI context carries only this household shared space', async () => {

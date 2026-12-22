@@ -485,11 +485,11 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const canEdit = got.canEdit !== undefined ? !!got.canEdit : role !== 'viewer';
         const audience = got.audience || (row.share_hash ? 'link' : 'private');
         const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
-        const isMember = role === 'owner' || role === 'member';
+        const canUseHousehold = await store.householdAccess(s, signedIn(req) ? ownerOf(req) : null, row.id, { sharing: ctx.sharing });
         const [members, ticks, sharedPantry, sharedPreferences] = await Promise.all([
             store.listMembers(s, row.id), store.listTicks(s, row.id),
-            isMember ? store.getHouseholdPantry(s, row.id) : Promise.resolve([]),
-            isMember ? store.getHouseholdPreferences(s, row.id) : Promise.resolve(''),
+            canUseHousehold ? store.getHouseholdPantry(s, row.id) : Promise.resolve([]),
+            canUseHousehold ? store.getHouseholdPreferences(s, row.id) : Promise.resolve(''),
         ]);
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
@@ -503,18 +503,23 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const showHousehold = role === 'owner' || role === 'member' || audience === 'people' || audience === 'private';
         const AUDIENCE_TEXT = { public: 'Everyone', link: 'Anyone with the link', people: 'Specific people', private: 'Only me' };
         const btn = (action, label, { cls = 'sc-btn', fields = {} } = {}) => html`<form method="post" action="/plan/p/${row.id}/${action}">${Object.entries(fields).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}<button class="${cls}" type="submit">${label}</button></form>`;
-        const sharedSpace = isMember ? html`<section id="household-space">
+        const sharedSpace = canUseHousehold ? html`<section id="household-space">
 <h2>Shared pantry and preferences</h2>
 <p class="muted small">Only this household's owner and members see and change this shared space. It is separate from your personal cupboard and never shown to viewers or outside the household.</p>
-<form method="post" action="/plan/p/${row.id}/household" class="household-space-form">
+<form method="post" action="/plan/p/${row.id}/household" class="household-space-form household-preferences-form">
+<input type="hidden" name="section" value="preferences">
 <label for="household-preferences">Household preferences</label>
 <textarea id="household-preferences" name="preferences" maxlength="${store.HOUSEHOLD_PREFERENCES_MAX}" rows="3" placeholder="Foods everyone likes or avoids, allergies, budget notes…">${sharedPreferences}</textarea>
+<button class="sc-btn sc-primary" type="submit">Save preferences</button>
+</form>
+<form method="post" action="/plan/p/${row.id}/household" class="household-space-form household-pantry-form">
+<input type="hidden" name="section" value="pantry">
 <fieldset class="household-pantry"><legend>Shared pantry (${sharedPantry.length} ${sharedPantry.length === 1 ? 'item' : 'items'})</legend>
 ${Object.entries(foods.GROUPS).map(([gid, def]) => html`<fieldset class="pantry-group"><legend>${def.name}</legend>
 ${foods.FOODS.filter((f) => f.group === gid).map((f) => html`<label class="pantry-item"><input type="checkbox" name="pantry" value="${f.slug}"${sharedPantry.includes(f.slug) ? raw(' checked') : ''}> ${f.name}</label>`)}
 </fieldset>`)}
 </fieldset>
-<button class="sc-btn sc-primary" type="submit">Save household space</button>
+<button class="sc-btn sc-primary" type="submit">Save shared pantry</button>
 </form>
 </section>` : '';
         res.set('Cache-Control', cache.htmlHeaders({ private: true }));
@@ -589,16 +594,26 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             if (role === 'member') await store.removeMember(s, row.id, ownerOf(req));
             return res.redirect(303, '/plan/saved');
         case 'household': {
-            if (!got.canEdit) return res.status(403).type('text/plain').send('Only this household\'s owner and members change its shared pantry and preferences.');
+            if (!await store.householdAccess(s, ownerOf(req), row.id, { sharing: ctx.sharing })) return res.status(403).type('text/plain').send('Only this household\'s owner and members change its shared pantry and preferences.');
             const b = req.body || {};
-            const sent = [].concat(b.pantry || []).flatMap((v) => String(v).split(',')).map((x) => x.trim()).filter((slug) => foods.getFood(slug));
-            const pantry = [...new Set(sent)].slice(0, store.HOUSEHOLD_PANTRY_MAX);
-            const preferences = typeof b.preferences === 'string' ? b.preferences.replace(/\r\n?/g, '\n').trim() : '';
-            if (preferences.length > store.HOUSEHOLD_PREFERENCES_MAX) {
-                return res.status(422).type('text/plain').send(`Household preferences: at most ${store.HOUSEHOLD_PREFERENCES_MAX} characters.`);
+            const section = typeof b.section === 'string' ? b.section : '';
+            if (section && section !== 'preferences' && section !== 'pantry') return res.status(422).type('text/plain').send('Household space: save preferences or pantry.');
+            const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
+            const savePreferences = section === 'preferences' || (!section && has('preferences'));
+            const savePantry = section === 'pantry' || (!section && has('pantry'));
+            if (!savePreferences && !savePantry) return res.status(422).type('text/plain').send('Household space: nothing to save.');
+            if (savePreferences) {
+                const preferences = typeof b.preferences === 'string' ? b.preferences.replace(/\r\n?/g, '\n').trim() : '';
+                if (preferences.length > store.HOUSEHOLD_PREFERENCES_MAX) {
+                    return res.status(422).type('text/plain').send(`Household preferences: at most ${store.HOUSEHOLD_PREFERENCES_MAX} characters.`);
+                }
+                await store.setHouseholdPreferences(s, row.id, ownerOf(req), preferences);
             }
-            await store.setHouseholdPantry(s, row.id, ownerOf(req), pantry);
-            await store.setHouseholdPreferences(s, row.id, ownerOf(req), preferences);
+            if (savePantry) {
+                const sent = [].concat(b.pantry || []).flatMap((v) => String(v).split(',')).map((x) => x.trim()).filter((slug) => foods.getFood(slug));
+                const pantry = [...new Set(sent)].slice(0, store.HOUSEHOLD_PANTRY_MAX);
+                await store.setHouseholdPantry(s, row.id, ownerOf(req), pantry);
+            }
             return res.redirect(303, `/plan/p/${row.id}?saved=household#household-space`);
         }
         case 'share': case 'unshare': case 'remove': case 'delete': case 'chat':
