@@ -23,7 +23,7 @@ const showcase = require('openvibe-shared/showcase');
 const cache = require('openvibe-shared/cache-policy');
 const glyphs = require('openvibe-shared/glyphs');
 const { asyncRouter } = require('./router');
-const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
+const { createDiscoveryRoutes, DESCRIPTION } = require('./discovery');
 const { sameOrigin } = require('./principal');
 const { html, raw, table, notice, time, badge } = require('../render/html');
 const { pickBlock, foldBlock } = require('../render/short');
@@ -206,7 +206,8 @@ ${watchable ? html`<p class="muted small">Watch for changes opens OpenVibe.Watch
             title: 'Food banks, cheap meals, every delivery app',
             description: 'Food banks, grocers, cheap meal plans and recipes.',
             jsonLd: [
-                ...homeJsonLd(config),
+                seo.jsonLd.softwareApp({ name: SITE_NAME, url: base, description: DESCRIPTION, category: 'BusinessApplication', keywords: 'food, meal planning, food banks, OpenStreetMap' }),
+                seo.jsonLd.webPage({ name: SITE_NAME, url: `${base}/`, description: DESCRIPTION, siteUrl: base }),
                 seo.jsonLd.itemList('The most food for a dollar on OpenVibe.Food', byKcal.map((f) => ({ name: shortName(f), url: `${base}/foods/${f.slug}` })), { url: `${base}/foods` }),
                 FAQ.length ? seo.jsonLd.faq(FAQ.map((f) => ({ q: f.question, a: f.answer }))) : null,
             ],
@@ -920,7 +921,7 @@ ${r.notes ? html`<div class="recipe-notes small">${raw(markdown(r.notes))}</div>
     async function recipesPage(req, res, { saved = false, error = null } = {}) {
         if (!signedIn(req)) {
             return page(req, res, {
-                description: 'Budget recipe ideas from what is in your cupboard, costed from the food list, plus a library of cheap recipes. Written by AI.', title: 'Recipe ideas', crumbs: [{ label: 'Recipe ideas' }], styles: [showcase.STYLESHEET], localStyles: ['css/recipes.css'],
+                description: 'Budget recipe ideas from what is in your cupboard, costed from the food list, plus a library of cheap recipes. Written by AI.', title: 'Recipe ideas', twin: true, crumbs: [{ label: 'Recipe ideas' }], styles: [showcase.STYLESHEET], localStyles: ['css/recipes.css'],
                 body: html`<h1>Recipe ideas</h1>
 <p class="lede">Tell OpenVibe.Food what you feel like and how many people you are feeding. It suggests up to three recipes from the food list, marks what is already in your cupboard and lists what you would still need to buy, with a typical cost.</p>
 <p><a class="sc-btn sc-primary" href="/auth/login?next=%2Frecipes">Sign in to get recipe ideas</a> <a class="sc-btn" href="/recipes/library">Browse the recipe library</a></p>`,
@@ -934,7 +935,7 @@ ${r.notes ? html`<div class="recipe-notes small">${raw(markdown(r.notes))}</div>
             'food.recipes_daily_limit': 'You have reached today\'s recipe idea limit. Come back tomorrow.',
         };
         page(req, res, {
-            description: 'Budget recipe ideas from what is in your cupboard, costed from the food list, plus a library of cheap recipes. Written by AI.', title: 'Recipe ideas', crumbs: [{ label: 'Recipe ideas' }], styles: [showcase.STYLESHEET], localStyles: ['css/recipes.css'],
+            description: 'Budget recipe ideas from what is in your cupboard, costed from the food list, plus a library of cheap recipes. Written by AI.', title: 'Recipe ideas', twin: true, crumbs: [{ label: 'Recipe ideas' }], styles: [showcase.STYLESHEET], localStyles: ['css/recipes.css'],
             body: html`<h1>Recipe ideas</h1>
 <p class="lede">What do you feel like, and for how many people? OpenVibe.AI suggests up to three recipes from the food list, and OpenVibe.Food works out what you would still need to buy from its own typical prices.</p>
 ${saved ? notice('Recipe ideas saved below.', 'ok') : ''}
