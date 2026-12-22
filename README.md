@@ -94,7 +94,7 @@ Its own PostgreSQL tables, created by [migrations/](migrations/) and written by 
   `FOOD_GEO_CACHE_TTL_MS`.
 - **PostgreSQL** (`DATABASE_URL`, `DATABASE_DIRECT_URL`) and **Valkey** for shared limit counters (`VALKEY_URL`,
   `VALKEY_PREFIX`).
-- **Packages**: `openvibe-contracts` v0.122.1, `openvibe-sdk` v0.227.0 (`db`, `auth`, `account-data`, `limits`,
+- **Packages**: `openvibe-contracts` v0.122.1, `openvibe-sdk` v0.236.0 (`db`, `auth`, `account-data`, `limits`,
   `valkey`, `service`), `openvibe-publishing` (`ai`) and `openvibe-shared` v4.19.0 (`frame`, `legal`, `serve`,
   `release`, `metrics`, `ready`, `seo`, `shell`, `cache-policy`, `showcase`, `app-icon`).
 
@@ -294,8 +294,8 @@ Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 Part of the [OpenVibe network](https://openvibe.network). Built in the open by [OpenVibers](https://github.com/OpenVibers).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.484.0
-- openvibe-sdk: v0.227.0
-- openvibe-shared: v4.486.0
+- openvibe-contracts: v0.487.0
+- openvibe-sdk: v0.236.0
+- openvibe-shared: v4.487.0
 - openvibe-publishing: v1.12.3
 <!-- versions:end -->

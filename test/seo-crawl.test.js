@@ -60,10 +60,26 @@ const HAZARD_CASES = [
     ['Elm Creek Bars', RECALL_CONTEXT.repeat(3) + 'No injuries were reported and inspectors found metal fragments. Testing confirmed undeclared peanuts.', ['metal fragments', 'undeclared peanuts'], ['No injuries']],
     // An allergen the package does not list, named in a relative clause.
     ['Elm Grove Bars', RECALL_CONTEXT.repeat(3) + 'The product contains peanuts, which are not listed on the package. Testing confirmed metal fragments in the affected lot.', ['peanuts, which are not listed on the package', 'metal fragments']],
-].map(([product, summary, hazard, excluded = []], i) => ({
+    ['Fixture Glass A', RECALL_CONTEXT.repeat(3) + 'The label review found no discrepancy and inspectors found glass fragments. Testing confirmed peanuts not listed on the package.', ['glass fragments', 'peanuts not listed on the package'], ['no discrepancy'], 'label-review-clause-keeps-confirmed-fragments'],
+    ['Fixture Glass B', RECALL_CONTEXT.repeat(3) + 'Testing confirmed peanuts not listed on the package. The label review found no discrepancy and the inspectors later confirmed fragments of glass.', ['peanuts not listed on the package', 'fragments of glass'], ['no discrepancy'], 'label-review-clause-keeps-confirmed-fragments'],
+    ['Fixture Glass C', RECALL_CONTEXT.repeat(3) + 'The label review found no glass fragments and tests identified peanuts not listed on the package.', 'peanuts not listed on the package', ['glass fragments'], 'label-review-clause-keeps-confirmed-fragments'],
+    ['Fixture Glass D', RECALL_CONTEXT.repeat(3) + 'The label review found no discrepancy and a separate inspection identified shards of glass. Testing confirmed peanuts not listed on the package.', ['shards of glass', 'peanuts not listed on the package'], ['no discrepancy'], 'label-review-clause-keeps-confirmed-fragments'],
+    ['Fixture Glass E', RECALL_CONTEXT.repeat(3) + 'The label review found no discrepancy and investigators may have found glass fragments. Testing confirmed peanuts not listed on the package.', ['may have found glass fragments', 'peanuts not listed on the package'], ['no discrepancy'], 'label-review-clause-keeps-confirmed-fragments'],
+    ['Fixture Glass F', RECALL_CONTEXT.repeat(3) + 'The label review found no discrepancy and inspectors did not find glass fragments. Testing confirmed peanuts not listed on the package.', 'peanuts not listed on the package', ['glass fragments'], 'label-review-clause-keeps-confirmed-fragments'],
+    ['Fixture Status A', RECALL_CONTEXT.repeat(3) + 'Salmonella has not yet been ruled out after the sealed packs were brought to a second facility for examination. Testing confirmed metal fragments.', ['Salmonella has not yet been ruled out', 'metal fragments'], [], 'qualified-status-parity'],
+    ['Fixture Status B', RECALL_CONTEXT.repeat(3) + 'Salmonella cannot be definitively ruled out after the sealed packs were brought to a second facility for examination. Testing confirmed metal fragments.', ['Salmonella cannot be definitively ruled out', 'metal fragments'], [], 'qualified-status-parity'],
+    ['Fixture Status C', RECALL_CONTEXT.repeat(3) + 'Testing confirmed glass fragments. Salmonella contamination could not yet be conclusively ruled out after further review.', ['glass fragments', 'Salmonella contamination could not yet be conclusively ruled out'], [], 'qualified-status-parity'],
+    ['Fixture Status D', RECALL_CONTEXT.repeat(3) + 'The investigators could not definitively rule out Salmonella in the unopened packs. Testing found metal fragments.', ['could not definitively rule out Salmonella', 'metal fragments'], [], 'qualified-status-parity'],
+    ['Fixture Status E', RECALL_CONTEXT.repeat(3) + 'Salmonella has yet to be ruled out. Testing confirmed metal fragments.', ['Salmonella has yet to be ruled out', 'metal fragments'], [], 'qualified-status-parity'],
+    ['Fixture Status F', RECALL_CONTEXT.repeat(3) + 'Salmonella was not conclusively ruled out after further review. Testing confirmed metal fragments.', ['Salmonella was not conclusively ruled out', 'metal fragments'], [], 'qualified-status-parity'],
+    ['Fixture Status G', RECALL_CONTEXT.repeat(3) + 'Salmonella was definitively ruled out after further review. Testing confirmed metal fragments.', 'metal fragments', ['Salmonella'], 'qualified-status-parity'],
+    ['Fixture Status H', RECALL_CONTEXT.repeat(3) + 'Salmonella was conclusively ruled out after the unopened packages from six warehouses were sent to several different facilities for a series of separate examinations to verify the label and its distribution.', 'Salmonella was conclusively ruled out', [], 'qualified-status-parity'],
+    ['Fixture Status I', RECALL_CONTEXT.repeat(3) + 'Inspectors found Salmonella in the unopened packs. Testing confirmed metal fragments.', ['found Salmonella', 'metal fragments'], ['ruled out'], 'qualified-status-parity'],
+    ['Fixture Status J', RECALL_CONTEXT.repeat(3) + 'Salmonella may be ruled out after the laboratory reviews the unopened packs. Testing confirmed metal fragments.', ['Salmonella may be ruled out', 'metal fragments'], [], 'qualified-status-parity'],
+].map(([product, summary, hazard, excluded = [], testName], i) => ({
     ...RECALL, id: `itm_crawl_hazard_${i}`, identity: `F-${String(i + 10).padStart(4, '0')}-2027`, change_seq: i + 3,
     title: 'Large pack: ' + product + ' with four wrapped portions and a long label about weight, size and style',
-    summary, product, hazards: [].concat(hazard), excluded,
+    summary, product, hazards: [].concat(hazard), excluded, testName,
 }));
 const recipe = (slug, title, reviewed = true) => ({
     id: `lib_${slug}`, slug, title, theme: 'a one-pot dinner for four', serves: 4, minutes: 25,
@@ -230,7 +246,7 @@ const hasAlt = (html) => /<link\b[^>]*rel=["']alternate["'][^>]*type=["']text\/m
 
         const fullHazards = (await t.get('/llms-full.txt')).text;
         for (const row of HAZARD_CASES) {
-            await check(`bounded public summaries keep the product and sourced hazards: ${row.product}`, async () => {
+            await check(`${row.testName || 'bounded public summaries keep the product and sourced hazards'}: ${row.product}`, async () => {
                 const doc = require('linkedom').parseHTML;
                 const full = fullHazards;
                 const path = `/recalls/${row.identity}`;

@@ -79,11 +79,22 @@ const POST_REPORT = new RegExp(`^${FILLER}\\s+(?:(?:was|were|is|are|has been|hav
 const NEGATIVE = /\b(?:no|not|unconfirmed)\b/i;
 const TENTATIVE = /\b(?:may|might|could|possib(?:le|ly)|potential(?:ly)?|suspect(?:ed)?|unconfirmed)\b/i;
 const CANNOT = "(?:cannot|(?:can|could|may|might)\\s+not|can['’]t|couldn['’]t)";
-const PRE_RULE_OUT = new RegExp(`\\b(?:(${CANNOT}|failed\\s+to)\\s+rule|rule[ds]?)\\s+out\\s*$`, 'i');
-const POST_POSSIBLE = new RegExp(`^${FILLER}\\s+(?:${CANNOT}\\s+be|(?:(?:was|were|is|are)\\s+)?not|(?:has|have|had)\\s+not\\s+been)\\s+ruled\\s+out\\b`, 'i');
-const POST_RULED_OUT = new RegExp(`^${FILLER}\\s+(?:(?:was|were|is|are|can\\s+be|(?:has|have|had)\\s+been)\\s+)?ruled\\s+out\\b`, 'i');
+// Keep the exact qualification with the verb, including when the adverb separates auxiliary and action.
+const RULE_MODIFIER = '(?:(?:yet|fully|definitively|definitely|conclusively|completely|entirely)\\s+){0,2}';
+const PRE_RULE_OUT = new RegExp(`\\b(?:(${CANNOT}|(?:did|does|do)\\s+not|failed\\s+to)\\s+${RULE_MODIFIER}rule|${RULE_MODIFIER}rule[ds]?)\\s+out\\s*$`, 'i');
+const POST_NOT_RULED = `(?:${CANNOT}\\s+${RULE_MODIFIER}be|(?:(?:was|were|is|are)\\s+)?not|`
+    + `(?:has|have|had)\\s+(?:not\\s+${RULE_MODIFIER}been|yet\\s+to\\s+be)|(?:may|might|could)\\s+${RULE_MODIFIER}be)`;
+const POST_POSSIBLE = new RegExp(`^${FILLER}\\s+${POST_NOT_RULED}\\s+${RULE_MODIFIER}ruled\\s+out\\b`, 'i');
+const POST_RULED_OUT = new RegExp(`^${FILLER}\\s+(?:(?:was|were|is|are|can\\s+be|(?:has|have|had)\\s+been)\\s+)?${RULE_MODIFIER}ruled\\s+out\\b`, 'i');
 // A clause whose own verb completes it (“No injuries were reported and …”) does not carry its “no” past “and”.
 const CLAUSE = /;|,\s*(?:and|yet)\s+|\b(?:but|while|although|whereas)\b|(?<=\b(?:reported|found|detected|confirmed|identified|observed|seen)),?\s+and\b/i;
+// The next independent finding starts a fresh clause; keep ordinary coordinated hazard lists intact.
+const REPORTER = '(?:inspectors?|investigators?|inspections?|tests?|testing|(?:lab(?:oratory)?|quality)\\s+(?:staff|team|tests?|results))';
+const NEXT_REPORT = new RegExp(
+    `\\band\\s+(?=(?:(?:a|an|the|our)\\s+)?(?:(?:separate|follow-up|internal|routine|independent)\\s+){0,2}${REPORTER}\\s+`
+    + `(?:(?:also|later|then)\\s+)?(?:(?:may|might|could)\\s+(?:have\\s+)?|(?:has|have|had)\\s+|(?:did|does|do)\\s+not\\s+)?`
+    + `(?:found|find|detect(?:ed)?|confirm(?:ed)?|identif(?:ied|y)|report(?:ed)?|observ(?:ed|e))\\b)`, 'i',
+);
 
 function recallFacts(sentence) {
     const match = (pattern, label = false) => [...sentence.matchAll(pattern)]
@@ -101,7 +112,7 @@ function recallFacts(sentence) {
     }
     return spans.map(({ start, end, label }, i) => {
         const prefix = sentence.slice(spans[i - 1]?.end || 0, start);
-        const context = prefix.split(CLAUSE).at(-1);
+        const context = prefix.split(CLAUSE).at(-1).split(NEXT_REPORT).at(-1);
         const scope = [...context.matchAll(QUALIFIER)][0];
         const reported = REPORT.exec(context);
         const before = PRE_RULE_OUT.exec(context);
