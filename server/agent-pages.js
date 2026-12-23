@@ -1,18 +1,19 @@
 'use strict';
 // The Markdown twins of OpenVibe.Food's public pages (openvibe-shared/agent-layer): the home, food near you,
-// the meal planner, the food list and one food, delivery, the recipe library, recalls and the update log.
+// the meal planner, the food list and one food, delivery, food boxes and one box, the recipe library, recalls
+// and one recall, and the update log.
 //
 // A twin is the page's own render: the page router answers the request in-process, signed out, so a twin cannot
-// drift from the page a browser gets and never carries a signed-in person's view. A page that needs a person (a
-// saved plan, a shared plan, a pantry), a missing food or a non-public page answers nothing and has no twin.
-const TWIN_PATH_RE = /^\/(?:near|plan|foods(?:\/[^/]+)?|delivery|recipes|recipes\/library(?:\/[^/]+)?|recalls|updates)?$/;
+// drift from the page a browser gets and never carries a signed-in person's view. Only a public page that names
+// its alternate gets a twin. Public noindex recipe pages can opt in without becoming indexable.
+const TWIN_PATH_RE = /^\/(?:near|plan|foods(?:\/[^/]+)?|delivery|boxes(?:\/[^/]+)?|recipes|recipes\/library(?:\/[^/]+)?|recalls(?:\/[^/]+)?|updates)?$/;
 
 /** A request as an anonymous browser makes it: no session, no cookies. */
-function anonymousRequest(path, query, host) {
+function anonymousRequest(path, query, host, parsedQuery) {
     const search = query && query.toString() ? `?${query.toString()}` : '';
     const url = `${path}${search}`;
     return {
-        method: 'GET', url, originalUrl: url, path, params: {}, query: query ? Object.fromEntries(query) : {},
+        method: 'GET', url, originalUrl: url, path, params: {}, query: parsedQuery || {},
         headers: { accept: 'text/html', host }, cookies: {}, body: undefined, protocol: 'https', secure: true,
         ip: '127.0.0.1', ips: ['127.0.0.1'], hostname: host,
         get(name) { return this.headers[String(name || '').toLowerCase()] || ''; },
@@ -44,11 +45,12 @@ function captureResponse() {
     };
 }
 
-function createAgentPages({ router, host }) {
+function createAgentPages({ router, host, current = null }) {
     async function renderPublicPage(path, { query } = {}) {
         const p = String(path || '/').replace(/\/+$/, '') || '/';
         if (!TWIN_PATH_RE.test(p)) return null;
-        const req = anonymousRequest(p, query, host);
+        const context = current && current();
+        const req = anonymousRequest(p, query, host, context && context.query);
         req.viewer = { kind: 'anonymous' };
         const res = captureResponse();
         await new Promise((resolve) => {
@@ -62,10 +64,15 @@ function createAgentPages({ router, host }) {
             const timer = setTimeout(finish, 10000);
             if (timer.unref) timer.unref();
         });
-        // A page that needs a person, a missing food or a page that is not public has no twin.
+        // Ineligible views (including filters, comparisons, and pages that need a person) advertise no alternate.
         if (res.statusCode !== 200 || res.body == null) return null;
         const html = Buffer.isBuffer(res.body) ? res.body.toString('utf8') : String(res.body);
         if (!/^text\/html/i.test(String(res.headers['Content-Type'] || ''))) return null;
+        const link = res.headers.Link || res.headers.link || '';
+        if (!/rel="alternate"/.test(String(link))) return null;
+        if (context && context.res && res.headers['X-Robots-Tag']) {
+            context.res.set('X-Robots-Tag', res.headers['X-Robots-Tag']);
+        }
         return { html };
     }
 

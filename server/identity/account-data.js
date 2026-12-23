@@ -1,16 +1,18 @@
 'use strict';
 
 /**
- * Account export and deletion → Food (ADR-033; openvibe-sdk/account-data). Food holds five things of a person's:
+ * Account export and deletion → Food (ADR-033; openvibe-sdk/account-data). Food holds seven things of a person's:
  * their saved meal plans, their pantry list and their recipe suggestions (plans and pantry under
  * `owner = user:usr_…`, recipe suggestions under `subject_id = user:usr_…`), and, from plan together, the households
- * they joined (`member`) and the shopping-list items they ticked (`ticked_by`). All are deleted whole and nothing is
- * kept: a plan's own members and ticks go with it (ON DELETE CASCADE); a member's tick on someone else's plan goes,
- * and that item shows as not yet got.
+ * they joined (`member`), the shopping-list items they ticked (`ticked_by`), the shared household pantry items they
+ * added (`added_by`) and the household preferences they last edited (`updated_by`). All are deleted whole and nothing
+ * is kept: a plan's own members, ticks, shared pantry and preferences go with it (ON DELETE CASCADE); a member's tick
+ * on someone else's plan goes, and that item shows as not yet got.
  *
- *   network.account.export_requested  plans.json, pantry.json, recipe-suggestions.json, households.json and
- *                                     shopping-ticks.json, pushed to Network (POST /internal/account-exports/:id/parts)
- *                                     with this service's token.
+ *   network.account.export_requested  plans.json, pantry.json, recipe-suggestions.json, households.json,
+ *                                     shopping-ticks.json, household-pantry.json and household-preferences.json,
+ *                                     pushed to Network (POST /internal/account-exports/:id/parts) with this
+ *                                     service's token.
  *   network.account.deleted           the same rows go, and Food confirms with counts.
  *
  * The Nominatim/Overpass cache (food_geo_cache) holds no person's rows: it is keyed by the query, not by a subject, so
@@ -20,8 +22,8 @@
 const { createAccountData, TOPICS } = require('openvibe-sdk/account-data');
 
 /**
- * The tables that hold a person's rows, with the value the subject column really stores. All five store
- * `user:usr_…` (server/food/store.js takes the owner straight from the principal's requester).
+ * The tables that hold a person's rows, with the value the subject column really stores. All store `user:usr_…`
+ * (server/food/store.js takes the owner straight from the principal's requester).
  */
 const TABLES = [
     { table: 'food_plans', subject: 'owner', value: (usr) => `user:${usr}`, file: 'plans.json' },
@@ -31,6 +33,10 @@ const TABLES = [
     // plans' members and ticks go with the plan (ON DELETE CASCADE).
     { table: 'food_plan_members', subject: 'member', value: (usr) => `user:${usr}`, file: 'households.json' },
     { table: 'food_plan_ticks', subject: 'ticked_by', value: (usr) => `user:${usr}`, file: 'shopping-ticks.json' },
+    // A household's shared space: the items a person added and the preferences they last edited. The household's
+    // plan cascades them when its owner's account goes.
+    { table: 'food_household_pantry', subject: 'added_by', value: (usr) => `user:${usr}`, file: 'household-pantry.json' },
+    { table: 'food_household_preferences', subject: 'updated_by', value: (usr) => `user:${usr}`, file: 'household-preferences.json' },
 ];
 
 /** The account-data handle for Food's store (server/db.js createStore). */

@@ -34,7 +34,8 @@ pantry with a deterministic "what can I make". A saved plan is Only me until its
 | Food boxes | [/boxes, /boxes/:slug, /boxes/compare](server/http/box-pages.js), [server/food/boxes.js](server/food/boxes.js), [server/food/box-links.js](server/food/box-links.js) | Every meal kit, ready-meal service and food box (produce, meat and fish, snacks, coffee, baby, pets), weekly or monthly, side by side: 38 of them in 8 kinds, a tab per kind, diets as chips, a search row, a box's plans, what its stated price comes to for your plan size, and boxes side by side. Each fact was read on the service's own public pages by a person and carries that page and the day (2026-10-28); nothing is fetched from the services (the 2026-09-28 rule), and a fact nobody checked says so. A fact the service's own terms do not allow us to read says why instead, in one line (HelloFresh: its plans page shows a price only after a postcode, and its terms let nobody copy its pages). A box shows its codes from OpenVibe.Coupons and its score from OpenVibe.Reviews (read from their public APIs on the loopback, 10 minutes, 1.5 s at most; off unless `FOOD_COUPONS_URL`/`FOOD_REVIEWS_URL` are set outside production), and links to OpenVibe.Watch for its prices. The same data is `GET /api/v1/boxes`, `/boxes/:slug` and `/boxes/:slug/cost`. |
 | Delivery, compared | [/delivery](server/http/pages.js), [server/food/delivery.js](server/food/delivery.js) | One query opens DoorDash, Uber Eats, Grubhub, Seamless, Caviar and Instacart's own searches in new tabs (URL forms checked in a real browser on 2026-10-15; Postmates is Uber Eats now, Gopuff, Slice and ezCater have no stable search link). Meal kits and prepared meals (EveryPlate, Dinnerly, HelloFresh, Home Chef, Marley Spoon, Blue Apron, Hungryroot, Green Chef, Purple Carrot, Factor) by tier, each with its plans page and an OpenVibe.Watch link for price changes. Food fetches none of them; published per-serving prices conflict between sources, so none are shown |
 | The OpenStreetMap client | [server/food/upstream.js](server/food/upstream.js) | Paced, cached, identified, bounded. With the Open Food Facts barcode lookup (one product read per barcode, cached a day; data under the Open Database License, credited on the page), these are the only outbound calls besides OpenVibe's own services |
-| Household chat | [/plan/p/:id](server/http/pages.js), [server/food/household-chat.js](server/food/household-chat.js) | The owner of a shared plan starts a private room on OpenVibe.Chat for the household, made through Chat's room API as the owner, with every member added by account subject (and anyone who joins later, when the owner opens the plan) and **Pantry**, an AI member linked to the plan. Writing `@pantry` there asks it: Chat reads the household from `GET /internal/households/:id/chat-context` (`food.household.read`, Chat's service token) — the plan, what is still to buy and every member's cupboard — and OpenVibe.AI answers. The plan's page links the room for everyone |
+| Household chat | [/plan/p/:id](server/http/pages.js), [server/food/household-chat.js](server/food/household-chat.js) | The owner of a shared plan starts a private room on OpenVibe.Chat for the household, made through Chat's room API as the owner, with every member added by account subject (and anyone who joins later, when the owner opens the plan) and **Pantry**, an AI member linked to the plan. Writing `@pantry` there asks it: Chat reads the household from `GET /internal/households/:id/chat-context` (`food.household.read`, Chat's service token) — the plan, what is still to buy, the household's shared pantry and preferences and every member's cupboard — and OpenVibe.AI answers. The plan's page links the room for everyone |
+| Household shared space | [/plan/p/:id](server/http/pages.js), [server/food/store.js](server/food/store.js) | The owner and members of a household keep one shared pantry list (slugs from the food list; the last editor's choices replace the list, keeping who added kept items) and one shared preferences note beside their shared meal plan. Only members read or change it through the page or `GET`/`PUT /api/v1/plans/:id/household`; a viewer of a public or link-shared plan sees nothing of it |
 | Store | [server/food/store.js](server/food/store.js), [migrations/](migrations/) | `food_geo_cache`, `food_plans`, `food_pantry`, `food_recipe_suggestions` |
 | Platform | the skeleton | Sign-in with OpenVibe.Network, the OpenVibe Frame, limits, readiness, discovery, deploy files |
 
@@ -67,6 +68,9 @@ Its own PostgreSQL tables, created by [migrations/](migrations/) and written by 
 - `food_off_products` (0011) — Open Food Facts products matched to the list, one row per product code with the label
   figures, the food slug they label and the Sources item and revision they came from. ODbL data, credited on the food
   page; nothing about a person ([migrations/0011_open_food_facts.sql](migrations/0011_open_food_facts.sql)).
+- `food_household_pantry`, `food_household_preferences` (0015) — the shared pantry items and shared preferences note
+  of a household (a shared plan), member-only and cascading with the plan; each row names the person who added or
+  last edited it ([migrations/0015_household_space.sql](migrations/0015_household_space.sql)).
 
 0001 creates no tables. The service is the authority for these rows and for nothing else.
 
@@ -94,7 +98,7 @@ Its own PostgreSQL tables, created by [migrations/](migrations/) and written by 
   `FOOD_GEO_CACHE_TTL_MS`.
 - **PostgreSQL** (`DATABASE_URL`, `DATABASE_DIRECT_URL`) and **Valkey** for shared limit counters (`VALKEY_URL`,
   `VALKEY_PREFIX`).
-- **Packages**: `openvibe-contracts` v0.122.1, `openvibe-sdk` v0.227.0 (`db`, `auth`, `account-data`, `limits`,
+- **Packages**: `openvibe-contracts` v0.122.1, `openvibe-sdk` v0.239.0 (`db`, `auth`, `account-data`, `limits`,
   `valkey`, `service`), `openvibe-publishing` (`ai`) and `openvibe-shared` v4.19.0 (`frame`, `legal`, `serve`,
   `release`, `metrics`, `ready`, `seo`, `shell`, `cache-policy`, `showcase`, `app-icon`).
 
@@ -125,6 +129,8 @@ public routes (`/places`, `/foods`) name none. Food calls no capability on anoth
 | `GET /api/v1/foods/:slug` | anyone | one food, with the chain-by-chain prices |
 | `POST /api/v1/plans` | signed in | plan and save: `{ people, days, budget?, title? }` → 201 with the plan |
 | `GET /api/v1/plans`, `GET /api/v1/plans/:id` | signed in | your plans, newest first |
+| `GET /api/v1/plans/:id/household` | household member | its shared pantry (`pantry`: food slugs) and preferences (`preferences`: text) |
+| `PUT /api/v1/plans/:id/household` | household member | replace `pantry` (≤200 food slugs) and/or `preferences` (≤1000 characters) |
 | `GET /api/v1/pantry` | signed in | your cupboard, with the "what can I make" suggestions |
 | `PUT /api/v1/pantry` | signed in | replace it: `{ items: ["eggs-dozen", …] }` |
 | `POST /api/v1/recipes/suggest` | signed in | ask the AI for recipes from your pantry: `{ ask?, people? }` → 201 with the saved suggestion |
@@ -294,8 +300,8 @@ Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 Part of the [OpenVibe network](https://openvibe.network). Built in the open by [OpenVibers](https://github.com/OpenVibers).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.484.0
-- openvibe-sdk: v0.227.0
-- openvibe-shared: v4.484.0
+- openvibe-contracts: v0.490.0
+- openvibe-sdk: v0.239.0
+- openvibe-shared: v4.492.0
 - openvibe-publishing: v1.12.3
 <!-- versions:end -->

@@ -6,6 +6,8 @@
  * first; nothing here is a secret, and the cache body is only ever an upstream answer, never a person's data.
  */
 
+const crypto = require('crypto');
+
 const PLAN_LIST_LIMIT = 50;
 const RECIPE_SUGGESTION_LIST_LIMIT = 20;
 
@@ -110,6 +112,118 @@ async function addMember(s, planId, member, name, at) {
 }
 const removeMember = (s, planId, member) => s.db.exec('DELETE FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, member]);
 
+const HOUSEHOLD_PANTRY_MAX = 200;
+const HOUSEHOLD_PREFERENCES_MAX = 1000;
+const householdPantryRows = (s, planId) => s.db.many('SELECT item, added_by, added_at FROM food_household_pantry WHERE plan_id = $1 ORDER BY item', [planId]);
+const revisionOf = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('base64url').slice(0, 24);
+/** The shared pantry items and the revision of that same row set, from one read so a rendered form can never
+ *  pair an older list with a newer revision. */
+async function householdPantryState(s, planId) {
+    const rows = await householdPantryRows(s, planId);
+    return {
+        items: rows.map((r) => r.item),
+        revision: revisionOf(rows.map((r) => [r.item, r.added_by, r.added_at])),
+    };
+}
+/** The revision of the shared pantry (item, who added it, when) a rendered form was built from. */
+async function householdPantryRevision(s, planId) {
+    return (await householdPantryState(s, planId)).revision;
+}
+const getHouseholdPantry = async (s, planId) => (await householdPantryState(s, planId)).items;
+/**
+ * Replace the household's shared pantry with exactly this list; items kept keep who added them and when.
+ * An optional expectedRevision refuses a stale form, and `merge` preserves concurrent disjoint additions
+ * when a client submitted a pantry-only edit without a revision.
+ */
+async function setHouseholdPantry(s, planId, by, items, at = s.iso(), { expectedRevision = null, merge = false } = {}) {
+    const sent = [...new Set(items)].slice(0, HOUSEHOLD_PANTRY_MAX);
+    let result = sent.slice().sort();
+    await s.tx(async () => {
+        await s.db.query('SELECT id FROM food_plans WHERE id = $1 FOR UPDATE', [planId]);
+        const existing = await householdPantryRows(s, planId);
+        const existingItems = existing.map((r) => r.item).sort();
+        const wanted = merge ? [...new Set([...existingItems, ...sent])].slice(0, HOUSEHOLD_PANTRY_MAX) : sent;
+        const wantedSorted = wanted.slice().sort();
+        const same = existingItems.length === wantedSorted.length && wantedSorted.every((item, i) => item === existingItems[i]);
+        if (same) { result = wantedSorted; return; }
+        if (expectedRevision) {
+            const current = revisionOf(existing.map((r) => [r.item, r.added_by, r.added_at]));
+            if (current !== expectedRevision) {
+                const err = new Error('The shared pantry changed since this form was opened.');
+                err.code = 'food.household.stale';
+                throw err;
+            }
+        }
+        const kept = new Map(existing.map((r) => [r.item, r]));
+        await s.db.query('DELETE FROM food_household_pantry WHERE plan_id = $1', [planId]);
+        for (const item of wantedSorted) {
+            const old = kept.get(item);
+            await s.db.query(
+                'INSERT INTO food_household_pantry (plan_id, item, added_by, added_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
+                [planId, item, old ? old.added_by : by, old ? old.added_at : at]);
+        }
+        result = wantedSorted;
+    });
+    return result;
+}
+const householdPreferencesRow = (s, planId) => s.db.maybe('SELECT preferences, updated_by, updated_at FROM food_household_preferences WHERE plan_id = $1', [planId]);
+/** The shared preferences note and the revision of that same row, from one read so a rendered form can never
+ *  pair an older note with a newer revision. */
+async function householdPreferencesState(s, planId) {
+    const row = await householdPreferencesRow(s, planId);
+    return {
+        preferences: row ? String(row.preferences || '') : '',
+        revision: revisionOf(row ? [String(row.preferences || ''), row.updated_by || null, row.updated_at || null] : null),
+    };
+}
+const householdPreferencesRevision = async (s, planId) => (await householdPreferencesState(s, planId)).revision;
+const getHouseholdPreferences = async (s, planId) => (await householdPreferencesState(s, planId)).preferences;
+/** Save the household's shared preferences note, owned by the person who last changed it. */
+async function setHouseholdPreferences(s, planId, by, preferences, at = s.iso(), { expectedRevision = null } = {}) {
+    const text = String(preferences == null ? '' : preferences).replace(/\r\n?/g, '\n').trim().slice(0, HOUSEHOLD_PREFERENCES_MAX);
+    await s.tx(async () => {
+        await s.db.query('SELECT id FROM food_plans WHERE id = $1 FOR UPDATE', [planId]);
+        const existing = await householdPreferencesRow(s, planId);
+        // An identical save is a no-op: the first editor and time stay, even when two tabs submit together.
+        if (existing && String(existing.preferences || '') === text) return;
+        if (!existing && !text) return;
+        if (expectedRevision) {
+            const current = revisionOf(existing ? [String(existing.preferences || ''), existing.updated_by || null, existing.updated_at || null] : null);
+            if (current !== expectedRevision) {
+                const err = new Error('The household preferences changed since this form was opened.');
+                err.code = 'food.household.stale';
+                throw err;
+            }
+        }
+        await s.db.query(
+            `INSERT INTO food_household_preferences (plan_id, preferences, updated_by, updated_at) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (plan_id) DO UPDATE SET preferences = EXCLUDED.preferences, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+             WHERE food_household_preferences.preferences IS DISTINCT FROM EXCLUDED.preferences`,
+            [planId, text, by, at]);
+    });
+    return text;
+}
+
+/**
+ * Whether this viewer may use the household's private shared space right now. The owner always can; a
+ * Specific-people editor can while their current share grant allows editing; a join-link household member can
+ * while the plan is still the Specific-people household its link invited them into. A removed member, an old
+ * join link, or an audience change away from Specific people (revocation) closes it even if a legacy membership
+ * row still lets the person open/tick the plan itself.
+ */
+async function householdAccess(s, viewer, planId, { sharing = null } = {}) {
+    if (!viewer) return false;
+    const row = await s.db.maybe('SELECT owner FROM food_plans WHERE id = $1', [planId]);
+    if (!row) return false;
+    if (row.owner === viewer) return true;
+    const memberRow = await s.db.maybe('SELECT 1 AS ok FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, viewer]);
+    if (!sharing) return Boolean(memberRow);
+    const audience = await sharing.audienceOf(planId).catch(() => null);
+    if (!audience) return false;
+    if (await sharing.canEdit(viewer, planId).catch(() => false)) return true;
+    return audience === 'people' && Boolean(memberRow);
+}
+
 const listTicks = (s, planId) => s.db.many('SELECT item, ticked_by, name, ticked_at FROM food_plan_ticks WHERE plan_id = $1', [planId]);
 const tick = (s, planId, item, by, name, at) => s.db.exec(
     `INSERT INTO food_plan_ticks (plan_id, item, ticked_by, name, ticked_at) VALUES ($1, $2, $3, $4, $5)
@@ -165,7 +279,9 @@ module.exports = {
     cacheGet, cachePut, cachePrune, startCachePrune,
     insertPlan, planRow, listPlans, deletePlan, planToWire,
     planForViewer, setChatRoom, setShareHash, planByShareHash, listMembers, listSharedPlans, addMember, removeMember, listTicks, tick, untick,
-    MEMBERS_MAX, SHARED_PLANS_MAX,
+    MEMBERS_MAX, SHARED_PLANS_MAX, HOUSEHOLD_PANTRY_MAX, HOUSEHOLD_PREFERENCES_MAX,
+    getHouseholdPantry, setHouseholdPantry, householdPantryRevision, householdPantryState,
+    getHouseholdPreferences, setHouseholdPreferences, householdPreferencesRevision, householdPreferencesState, householdAccess,
     getPantry, pantryRows, setPantry, addPantryItem,
     insertRecipeSuggestion, recipeSuggestionRow, listRecipeSuggestions, countRecipeSuggestionsSince, recipeSuggestionToWire,
 };

@@ -12,6 +12,8 @@
  *   POST /plans                                                             signed in  plan a shop and save it
  *   GET  /plans                                                             signed in  the plans you saved
  *   GET  /plans/:id                                                         signed in  one of yours
+ *   GET  /plans/:id/household                                               member     the household's shared pantry and preferences
+ *   PUT  /plans/:id/household                                               member     replace its shared pantry and/or preferences
  *   GET  /pantry                                                            signed in  what you say is in your cupboard
  *   PUT  /pantry                                                            signed in  replace it
  *
@@ -155,6 +157,57 @@ function createApi(ctx) {
         if (!got) return fail(req, res, 404, 'food.plan.not_found', 'No such plan.');
         res.set('Cache-Control', 'private, no-store');
         res.json({ ...store.planToWire(got.row), canEdit: got.canEdit, audience: got.audience });
+    });
+
+    // ── A household's shared pantry and preferences (owner and members only) ──
+    const householdFor = async (req, res) => {
+        const got = PLAN_ID.test(req.params.id) ? await store.planForViewer(s, req.principal.requester, req.params.id, { sharing: ctx.sharing }) : null;
+        if (!got) { fail(req, res, 404, 'food.plan.not_found', 'No such plan.'); return null; }
+        if (!await store.householdAccess(s, req.principal.requester, req.params.id, { sharing: ctx.sharing })) {
+            fail(req, res, 403, 'food.household.member_only', 'Only people in this household can open its shared pantry and preferences.');
+            return null;
+        }
+        return got;
+    };
+
+    r.get('/plans/:id/household', principal.requireCapability('food.plan.read'), limits.reads('food.plan.read'), async (req, res) => {
+        if (!await householdFor(req, res)) return;
+        const [pantry, preferences] = await Promise.all([
+            store.getHouseholdPantry(s, req.params.id),
+            store.getHouseholdPreferences(s, req.params.id),
+        ]);
+        res.set('Cache-Control', 'private, no-store');
+        res.json({ pantry, preferences });
+    });
+
+    r.put('/plans/:id/household', principal.requireCapability('food.plan.write'), limits.budget('food.pantry.write'), async (req, res) => {
+        if (!await householdFor(req, res)) return;
+        const b = req.body || {};
+        const has = (k) => Object.prototype.hasOwnProperty.call(b, k);
+        if (!has('pantry') && !has('preferences')) return fail(req, res, 422, 'food.household.invalid', 'pantry or preferences is required');
+        let pantry = null;
+        if (has('pantry')) {
+            if (!Array.isArray(b.pantry)) return fail(req, res, 422, 'food.household.invalid', 'pantry: an array of food slugs (GET /api/v1/foods lists them)');
+            if (b.pantry.length > store.HOUSEHOLD_PANTRY_MAX) return fail(req, res, 422, 'food.household.invalid', `pantry: at most ${store.HOUSEHOLD_PANTRY_MAX}`);
+            pantry = [...new Set(b.pantry.map((x) => String(x)))];
+            const unknown = pantry.filter((slug) => !foods.getFood(slug));
+            if (unknown.length) return fail(req, res, 422, 'food.household.unknown_item', `not in the food list: ${unknown.slice(0, 5).join(', ')}`);
+        }
+        let preferences = null;
+        if (has('preferences')) {
+            if (typeof b.preferences !== 'string') return fail(req, res, 422, 'food.household.invalid', 'preferences: text');
+            const normalized = b.preferences.replace(/\r\n?/g, '\n').trim();
+            if (normalized.length > store.HOUSEHOLD_PREFERENCES_MAX) return fail(req, res, 422, 'food.household.invalid', `preferences: at most ${store.HOUSEHOLD_PREFERENCES_MAX} characters`);
+            preferences = normalized;
+        }
+        if (pantry !== null) await store.setHouseholdPantry(s, req.params.id, req.principal.requester, pantry);
+        if (preferences !== null) await store.setHouseholdPreferences(s, req.params.id, req.principal.requester, preferences);
+        const [nowPantry, nowPreferences] = await Promise.all([
+            store.getHouseholdPantry(s, req.params.id),
+            store.getHouseholdPreferences(s, req.params.id),
+        ]);
+        res.set('Cache-Control', 'private, no-store');
+        res.json({ pantry: nowPantry, preferences: nowPreferences });
     });
 
     // ── Pantry (a person's own) ──────────────────────────────
