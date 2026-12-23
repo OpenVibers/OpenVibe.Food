@@ -4,7 +4,7 @@
  * (a stand-in here) as themselves, with every member added by account subject and Pantry, an AI member linked to the
  * plan; only the owner can; the page links the room for everyone. Chat's AI member reads the household through
  * GET /internal/households/:id/chat-context with a service token carrying food.household.read: the plan, what is
- * still to buy and every member's cupboard. A person, or a service without the capability, is refused.
+ * still to buy and the cupboards their people chose to share. A person, or a service without the capability, is refused.
  */
 const assert = require('assert');
 const crypto = require('crypto');
@@ -76,7 +76,8 @@ function serviceToken(t, cap) {
             assert.strictEqual(chat.calls.filter((c) => c.url === '/api/chat/rooms/').length, 1, 'one room per household');
         });
 
-        await check('Chat reads the household with food.household.read: the plan, what is left to buy, every cupboard', async () => {
+        await check('Chat reads the household with food.household.read: the plan, what is left to buy, the cupboards shared with it', async () => {
+            for (const who of [kim, lee]) assert.strictEqual((await t.get(`/plan/p/${id}/cupboard`, { as: who, method: 'POST', form: { share: '1' }, headers: SAME })).status, 303);
             const r = await t.get(`/internal/households/${id}/chat-context`, { bearer: serviceToken(t, ['food.household.read']) });
             assert.strictEqual(r.status, 200, r.text);
             const b = r.json();

@@ -6,8 +6,8 @@
  * OpenVibe.Chat for it: Food calls Chat's room API as the owner (their own Network token from this site's session),
  * makes the room, adds every member by account subject, and adds an AI member, Pantry, linked to this plan. When
  * someone writes @pantry there, Chat reads contextOf() through GET /internal/households/:planId/chat-context with its
- * service token (food.household.read) and the AI answers knowing the plan, what is still to buy and every member's
- * cupboard.
+ * service token (food.household.read) and the AI answers knowing the plan, what is still to buy, the shared household
+ * pantry, and the own cupboard of each person who chose to share it with this household (off until they say yes).
  *
  *   contextOf(s, planId)                          → { text, source, updated_at } | null
  *   openRoom(deps, s, row, members)               → { ok, slug } | { ok: false, detail }
@@ -27,14 +27,14 @@ const synced = new Map();   // plan id → last member sync (ms)
 const nameOfFood = (slug) => { const f = foods.getFood(slug); return f ? f.name : slug; };
 const list = (items, empty = 'nothing') => (items.length ? items.join(', ') : empty);
 
-/** The household as text for the AI member: who, the plan, what is left to buy, and every cupboard. */
+/** The household as text for the AI member: who, the plan, what is left to buy, and the cupboards shared with it. */
 async function contextOf(s, planId) {
     const row = await s.db.maybe('SELECT * FROM food_plans WHERE id = $1', [planId]);
     if (!row) return null;
     const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
-    const [members, ticks, sharedPantry, sharedPreferences] = await Promise.all([
+    const [members, ticks, sharedPantry, sharedPreferences, consents] = await Promise.all([
         store.listMembers(s, row.id), store.listTicks(s, row.id),
-        store.getHouseholdPantry(s, row.id), store.getHouseholdPreferences(s, row.id),
+        store.getHouseholdPantry(s, row.id), store.getHouseholdPreferences(s, row.id), store.cupboardConsents(s, row.id),
     ]);
     const ticked = new Set(ticks.map((t) => t.item));
     const people = [{ who: row.owner, name: 'the plan\'s owner' }, ...members.map((m) => ({ who: m.member, name: m.name || 'a member' }))];
@@ -49,9 +49,13 @@ async function contextOf(s, planId) {
     if (sharedPreferences.trim()) lines.push(`Household preferences: ${sharedPreferences.trim()}`);
     const menu = (plan.menu || []).slice(0, 7).map((d) => `Day ${d.day}: ${['breakfast', 'lunch', 'dinner', 'snack'].map((k) => `${k} ${list(d[k] || [], '-')}`).join('; ')}`);
     if (menu.length) lines.push(`The plan's meals:\n${menu.join('\n')}`);
+    // A person's own cupboard is theirs: it is read only while they said yes for this household (read now, on every
+    // call, so a no takes effect on Pantry's next answer). Without a yes, nothing of it is read or sent.
     for (const p of people) {
+        const whose = p.name === 'the plan\'s owner' ? 'The owner\'s' : `${p.name}'s`;
+        if (!consents.has(p.who)) { lines.push(`${whose} cupboard: not shared.`); continue; }
         const items = await store.getPantry(s, p.who);
-        lines.push(`${p.name === 'the plan\'s owner' ? 'The owner\'s' : `${p.name}'s`} cupboard: ${list(items.map(nameOfFood), 'empty (nothing listed on OpenVibe.Food)')}.`);
+        lines.push(`${whose} cupboard: ${list(items.map(nameOfFood), 'empty (nothing listed on OpenVibe.Food)')}.`);
     }
     return { text: lines.join('\n').slice(0, 4000), source: SOURCE, updated_at: new Date(s.now()).toISOString() };
 }

@@ -120,6 +120,9 @@ function createSharing({ db, config, fetchImpl = globalThis.fetch, log = console
         const owner = to && to.type === 'user' ? `user:${to.id}` : null;
         if (!owner) return;
         await tx.exec('UPDATE food_plans SET owner = $1 WHERE id = $2', [owner, String(ref.id)]);
+        // The old owner's cupboard yes was given as owner: it ends with the hand-over unless they stay as a member.
+        await tx.exec(`DELETE FROM food_household_cupboard_consent c WHERE c.plan_id = $1 AND c.subject <> $2
+            AND NOT EXISTS (SELECT 1 FROM food_plan_members m WHERE m.plan_id = c.plan_id AND m.member = c.subject)`, [String(ref.id), owner]);
     }
 
     const shares = createShares({
