@@ -173,7 +173,7 @@ ground beef, white bread, rice, spaghetti, dried beans, bananas, oranges, strawb
 an item's page also shows BLS's US city average for the newest month and that figure worked out for the item's pack
 ([server/food/official-prices.js](server/food/official-prices.js)). Food never calls BLS: OpenVibe.Sources reads BLS's
 published average-price file once a day (source `bls-average-prices`) and Food follows its change feed into
-`food_official_prices`. BLS is cited with its note that it cannot vouch for data once they leave BLS.gov. The list's
+`food_official_prices`, where a late or re-created item for an older month never replaces a newer one. BLS is cited with its note that it cannot vouch for data once they leave BLS.gov. The list's
 own band stays as it is.
 
 **USDA prices** — the U.S. Department of Agriculture's Economic Research Service publishes annual national-average
