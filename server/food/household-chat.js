@@ -32,9 +32,9 @@ async function contextOf(s, planId) {
     const row = await s.db.maybe('SELECT * FROM food_plans WHERE id = $1', [planId]);
     if (!row) return null;
     const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
-    const [members, ticks, sharedPantry, sharedPreferences, consents] = await Promise.all([
+    const [members, ticks, sharedPantry, sharedPreferences] = await Promise.all([
         store.listMembers(s, row.id), store.listTicks(s, row.id),
-        store.getHouseholdPantry(s, row.id), store.getHouseholdPreferences(s, row.id), store.cupboardConsents(s, row.id),
+        store.getHouseholdPantry(s, row.id), store.getHouseholdPreferences(s, row.id),
     ]);
     const ticked = new Set(ticks.map((t) => t.item));
     const people = [{ who: row.owner, name: 'the plan\'s owner' }, ...members.map((m) => ({ who: m.member, name: m.name || 'a member' }))];
@@ -49,12 +49,14 @@ async function contextOf(s, planId) {
     if (sharedPreferences.trim()) lines.push(`Household preferences: ${sharedPreferences.trim()}`);
     const menu = (plan.menu || []).slice(0, 7).map((d) => `Day ${d.day}: ${['breakfast', 'lunch', 'dinner', 'snack'].map((k) => `${k} ${list(d[k] || [], '-')}`).join('; ')}`);
     if (menu.length) lines.push(`The plan's meals:\n${menu.join('\n')}`);
-    // A person's own cupboard is theirs: it is read only while they said yes for this household (read now, on every
-    // call, so a no takes effect on Pantry's next answer). Without a yes, nothing of it is read or sent.
+    // A person's own cupboard is theirs: it is read only while they said yes for this household, the yes and the
+    // cupboard in one statement, last, so a no saved before that read keeps it out of this answer too. Without a
+    // yes, nothing of it is read or sent.
+    const cupboards = await store.sharedCupboards(s, row.id);
     for (const p of people) {
         const whose = p.name === 'the plan\'s owner' ? 'The owner\'s' : `${p.name}'s`;
-        if (!consents.has(p.who)) { lines.push(`${whose} cupboard: not shared.`); continue; }
-        const items = await store.getPantry(s, p.who);
+        const items = cupboards.get(p.who);
+        if (!items) { lines.push(`${whose} cupboard: not shared.`); continue; }
         lines.push(`${whose} cupboard: ${list(items.map(nameOfFood), 'empty (nothing listed on OpenVibe.Food)')}.`);
     }
     return { text: lines.join('\n').slice(0, 4000), source: SOURCE, updated_at: new Date(s.now()).toISOString() };

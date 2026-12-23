@@ -4,7 +4,8 @@
  * member's or the owner's own cupboard only after that person says yes for this household. No row is no, so a
  * household made before the change shares nobody's cupboard; a no takes effect on the next read; leaving, being
  * removed or rejoining asks again; a yes from someone no longer in the household is refused in the write itself;
- * the choice is exported and erased with the account.
+ * the choice is exported and erased with the account; a no saved while Chat reads the context keeps the cupboard out
+ * of that read; a hand-over ends the old owner's yes and handing the plan back does not revive one.
  */
 const assert = require('assert');
 const crypto = require('crypto');
@@ -96,6 +97,50 @@ function serviceToken(t) {
             const { TABLES } = require('../server/identity/account-data');
             const row = TABLES.find((x) => x.table === 'food_household_cupboard_consent');
             assert.ok(row && row.subject === 'subject' && row.value(kim.subject) === `user:${kim.subject}`, 'exported and erased by subject');
+        });
+
+        await check('a no saved while Pantry\'s context is being read keeps that cupboard out of it', async () => {
+            assert.match(await context(id), /The owner's cupboard: .*rice/i, 'the owner said yes above');
+            // Chat asks for the context; the owner's "Stop sharing" is saved just before Food reads any cupboard.
+            const store = require('../server/food/store');
+            const db = t.ctx.s.db;
+            const many = db.many;
+            let armed = true;
+            db.many = async function (sql, params) {
+                if (armed && /food_pantry\b/.test(sql)) { armed = false; await store.setCupboardConsent(t.ctx.s, id, `user:${kim.subject}`, false); }
+                return many.call(this, sql, params);
+            };
+            let text;
+            try { text = await context(id); } finally { db.many = many; }
+            assert.strictEqual(armed, false, 'the no was saved during the read');
+            assert.doesNotMatch(text, /rice/i, text);
+            assert.match(text, /The owner's cupboard: not shared\./);
+        });
+
+        await check('a hand-over ends the old owner\'s yes, and handing the plan back does not bring one back', async () => {
+            const shareApi = (as, sub, json) => t.get(`/api/v1/plan/${id}/share${sub}`, { as, method: 'POST', json, headers: { 'x-requested-with': 'ov-share' } });
+            const handOver = async (from, to) => {
+                assert.strictEqual((await shareApi(from, '/transfer', { to: { subject: { type: 'user', id: to.subject } }, keep_access: true })).status, 201);
+                const tr = await t.ctx.s.db.maybe("SELECT id FROM share_transfers WHERE resource_id = $1 AND state = 'pending'", [id]);
+                assert.strictEqual((await shareApi(to, '/transfer/accept', { transfer_id: tr.id })).status, 200);
+            };
+            assert.strictEqual((await t.get(`/plan/join/${secret}`, { as: lee, method: 'POST', form: {}, headers: SAME })).status, 303);
+            assert.strictEqual((await cupboard(id, lee, true)).status, 303);
+            assert.strictEqual((await cupboard(id, kim, true)).status, 303);
+            await handOver(kim, sam);
+            const subjects = async () => (await t.ctx.s.db.many('SELECT subject FROM food_household_cupboard_consent WHERE plan_id = $1 ORDER BY subject', [id])).map((r) => r.subject);
+            assert.deepStrictEqual(await subjects(), [`user:${lee.subject}`], 'the old owner\'s yes went; a member\'s stays');
+            let text = await context(id);
+            assert.match(text, /lee's cupboard: .*onion/i);
+            assert.doesNotMatch(text, /rice/i, text);
+            // The row a yes leaves when the old owner pressed it while the hand-over committed on PostgreSQL (its
+            // owner check read the plan before the hand-over did): the person is neither owner nor member now.
+            await t.ctx.s.db.exec('INSERT INTO food_household_cupboard_consent (plan_id, subject, granted_at) VALUES ($1, $2, $3)', [id, `user:${kim.subject}`, t.ctx.s.iso()]);
+            await handOver(sam, kim);
+            text = await context(id);
+            assert.match(text, /The owner's cupboard: not shared\./, text);
+            assert.doesNotMatch(text, /rice/i, text);
+            assert.deepStrictEqual(await subjects(), [`user:${lee.subject}`]);
         });
     } finally { await t.close(); }
     done();
