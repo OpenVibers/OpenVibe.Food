@@ -24,7 +24,6 @@ const contracts = require('openvibe-contracts');
 const cache = require('openvibe-shared/cache-policy');
 
 const configLib = require('./config');
-const { createAnalyticsCollector } = require('./analytics');
 const { openStore } = require('./db');
 const { createKeyStore } = require('./auth/keys');
 const { createSso } = require('./auth/sso');
@@ -45,6 +44,7 @@ const { html } = require('./render/html');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const VERSION = require('../package.json').version;
 const { createHttpTelemetry } = require('openvibe-sdk/service');
+const { forService } = require('openvibe-sdk/analytics');
 const { createPgTelemetrySink } = require('openvibe-sdk/telemetry');
 
 /**
@@ -110,6 +110,15 @@ async function createApp(opts = {}) {
     ctx.off = require('./food/off').createOff({ config, s, fetchImpl, log, source: opts.offSource || null });
 
     const app = express();
+    // Request analytics to Network's ingest (openvibe-sdk/analytics forService), mounted before every route. Null, and
+    // nothing mounted, without ANALYTICS_INGEST_URL, under FOOD_DRILL, or with a credential or the visitor key missing.
+    // mounts: the prefixes the routers below are mounted at, so a label reads /api/v1/plans/:id, never an id.
+    ctx.traffic = forService({
+        service: 'OpenVibe.Food', baseUrl: config.baseUrl, networkUrl: config.networkInternalUrl,
+        clientId: config.oauth.clientId, clientSecret: config.oauth.clientSecret,
+        mounts: ['/api/v1', '/auth'], drill: config.drill, fetch: fetchImpl, log,
+    });
+    if (ctx.traffic) app.use(ctx.traffic);
     // GET /openapi.json (SEO-3): this service's public API as OpenAPI 3.1, generated from the contracts
     // (openvibe-contracts); the operations they mark internal-only are left out.
     app.get('/openapi.json', (_req, res) => {
@@ -169,11 +178,6 @@ async function createApp(opts = {}) {
         crossOriginResourcePolicy: { policy: 'same-site' },
         referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
     }));
-
-    // Server request analytics (plan-analytics-1219 P1): env-gated (ANALYTICS_INGEST_URL + a 32-byte
-    // ANALYTICS_VISITOR_KEY); unset or half-configured → null and nothing is mounted.
-    ctx.analytics = createAnalyticsCollector({ config, fetchImpl, log });
-    if (ctx.analytics) app.use(ctx.analytics);
 
     app.use(cookieParser());
 
