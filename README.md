@@ -98,7 +98,7 @@ Its own PostgreSQL tables, created by [migrations/](migrations/) and written by 
   `FOOD_GEO_CACHE_TTL_MS`.
 - **PostgreSQL** (`DATABASE_URL`, `DATABASE_DIRECT_URL`) and **Valkey** for shared limit counters (`VALKEY_URL`,
   `VALKEY_PREFIX`).
-- **Packages**: `openvibe-contracts` v0.122.1, `openvibe-sdk` v0.237.0 (`db`, `auth`, `account-data`, `limits`,
+- **Packages**: `openvibe-contracts` v0.122.1, `openvibe-sdk` v0.244.0 (`db`, `auth`, `account-data`, `limits`,
   `valkey`, `service`), `openvibe-publishing` (`ai`) and `openvibe-shared` v4.19.0 (`frame`, `legal`, `serve`,
   `release`, `metrics`, `ready`, `seo`, `shell`, `cache-policy`, `showcase`, `app-icon`).
 
@@ -173,7 +173,7 @@ ground beef, white bread, rice, spaghetti, dried beans, bananas, oranges, strawb
 an item's page also shows BLS's US city average for the newest month and that figure worked out for the item's pack
 ([server/food/official-prices.js](server/food/official-prices.js)). Food never calls BLS: OpenVibe.Sources reads BLS's
 published average-price file once a day (source `bls-average-prices`) and Food follows its change feed into
-`food_official_prices`. BLS is cited with its note that it cannot vouch for data once they leave BLS.gov. The list's
+`food_official_prices`, where a late or re-created item for an older month never replaces a newer one. BLS is cited with its note that it cannot vouch for data once they leave BLS.gov. The list's
 own band stays as it is.
 
 **USDA prices** — the U.S. Department of Agriculture's Economic Research Service publishes annual national-average
@@ -300,8 +300,8 @@ Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 Part of the [OpenVibe network](https://openvibe.network). Built in the open by [OpenVibers](https://github.com/OpenVibers).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.490.0
-- openvibe-sdk: v0.237.0
-- openvibe-shared: v4.492.0
-- openvibe-publishing: v1.12.3
+- openvibe-contracts: v0.495.0
+- openvibe-sdk: v0.244.0
+- openvibe-shared: v4.515.0
+- openvibe-publishing: v1.16.0
 <!-- versions:end -->

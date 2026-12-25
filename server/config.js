@@ -24,6 +24,8 @@ function load(env = process.env) {
         nodeEnv,
         isProduction,
         baseUrl,
+        // FOOD_DRILL: a restore drill reads a restored database; for now it keeps request analytics off.
+        drill: /^(1|true|yes|on)$/i.test(String(env.FOOD_DRILL || '')),
         trustProxy: env.TRUST_PROXY != null ? Number(env.TRUST_PROXY) : 2,
         // Per-caller limits (server/http/caller-limits.js): the requests one caller (an app, a person, else an
         // address) may make per minute and per hour. The product's own routes add tighter budgets there.

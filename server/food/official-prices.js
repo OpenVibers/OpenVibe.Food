@@ -99,11 +99,14 @@ function createOfficialPrices({ config, s, fetchImpl = globalThis.fetch, log = c
         const row = rowOf(item);
         if (!row) return 'hold';
         const cols = Object.keys(row);
-        // A replayed page (or an older revision arriving late) never takes a row back.
-        await t.query(`INSERT INTO food_official_prices (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})
+        // A replayed page (or an older revision arriving late) never takes a row back, and neither does an older month:
+        // the page names the month it shows as BLS's newest, so a late or re-created item for March never replaces
+        // September, whatever its revision. The same month at a newer revision (a corrected figure) still replaces.
+        const changed = await t.exec(`INSERT INTO food_official_prices (${cols.join(', ')}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')})
             ON CONFLICT (series_id) DO UPDATE SET ${cols.filter((c) => c !== 'series_id').map((c) => `${c} = EXCLUDED.${c}`).join(', ')}
-            WHERE food_official_prices.item_id <> EXCLUDED.item_id OR food_official_prices.revision <= EXCLUDED.revision`, cols.map((c) => row[c]));
-        return 'applied';
+            WHERE (food_official_prices.item_id <> EXCLUDED.item_id OR food_official_prices.revision <= EXCLUDED.revision)
+              AND (EXCLUDED.year, EXCLUDED.period) >= (food_official_prices.year, food_official_prices.period)`, cols.map((c) => row[c]));
+        return changed ? 'applied' : 'hold';
     }
 
     async function load() {

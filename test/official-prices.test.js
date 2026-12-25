@@ -73,6 +73,29 @@ function feed(items) {
             assert.strictEqual(t.ctx.officialPrices.forFood('strawberries'), null);
         });
 
+        await check('an older month never replaces the newest, whatever its item or revision; a corrected month or a newer one does', async () => {
+            // Eggs hold itm_p1 revision 3, October 2026 ($2.301).
+            source.items.push(item('APU0000708111', 10, { id: 'itm_p1x' }, { value: '1.111', period: 'M08' }));                   // a re-created item, August
+            source.items.push(item('APU0000708111', 11, { id: 'itm_p1', revision: 4 }, { value: '1.222', period: 'M09' }));      // the same item, newer revision, September
+            source.items.push(item('APU0000708111', 12, { id: 'itm_p1', revision: 5 }, { value: '1.333', year: '2025', period: 'M12' }));
+            let out = await t.ctx.officialPrices.pull();
+            assert.deepStrictEqual([out.applied, out.hold], [0, 3], 'the three older months are held, not counted as applied');
+            let eggs = t.ctx.officialPrices.forFood('eggs-dozen');
+            assert.deepStrictEqual([eggs.value, eggs.month], [2.301, 'October 2026']);
+            assert.ok((await t.get('/foods/eggs-dozen')).text.includes('US city average for October 2026: $2.30 per dozen'));
+
+            source.items.push(item('APU0000708111', 13, { id: 'itm_p1', revision: 6 }, { value: '2.305', period: 'M10' }));      // October, corrected
+            out = await t.ctx.officialPrices.pull();
+            eggs = t.ctx.officialPrices.forFood('eggs-dozen');
+            assert.deepStrictEqual([out.applied, eggs.value, eggs.month], [1, 2.305, 'October 2026']);
+
+            source.items.push(item('APU0000708111', 14, { id: 'itm_p1y' }, { value: '2.410', year: '2027', period: 'M01' }));      // a new year beats M10
+            await t.ctx.officialPrices.pull();
+            eggs = t.ctx.officialPrices.forFood('eggs-dozen');
+            assert.deepStrictEqual([eggs.value, eggs.month], [2.41, 'January 2027']);
+            assert.strictEqual(Number(await t.ctx.s.db.value("SELECT count(*) FROM food_official_prices WHERE series_id = 'APU0000708111'")), 1);
+        });
+
         await check('a food\'s page shows the BLS figure for its pack with the note; one BLS does not price shows none', async () => {
             const bread = await t.get('/foods/bread-white');
             assert.strictEqual(bread.status, 200);
