@@ -18,6 +18,7 @@ const { html, raw, notice, time } = require('../render/html');
 const { sameOrigin } = require('./principal');
 const { COST_NOTE } = require('../food/recipes');
 const seoPages = require('../seo-pages');
+const views = require('../render/views');
 
 const PER_PAGE = 24;
 const money = (n) => (n == null ? '—' : `$${Number(n).toFixed(2)}`);
@@ -40,6 +41,7 @@ function mountLibrary(r, { ctx, page, config, signedIn, express }) {
                 serves: x.serves, minutes: x.minutes, cost: x.cost, cost_partial: x.cost_partial,
                 ingredients: x.ingredients.map((i) => i.name).filter(Boolean),
                 reviewed: x.reviewed, created_at: x.created_at,
+                view_ref: views.recipeRef(x),   // the one views ref (server/render/views.js): a site showing it counts it under this
             })),
             note: AI_LINE,
         });
@@ -58,8 +60,8 @@ function mountLibrary(r, { ctx, page, config, signedIn, express }) {
             body: html`<h1>Recipe library</h1>
 <p class="lede">Cheap, simple recipes that use only foods from <a href="/foods">the food list</a>, so OpenVibe.Food can tell you what to buy and what it typically costs. A new batch is added every few hours.</p>
 <p class="notice">${AI_LINE}</p>
-${recipes.length ? html`<ol class="lib-grid">${recipes.map((x) => html`<li class="recipe lib-card"><h2><a href="/recipes/library/${x.slug}">${x.title}</a></h2>
-<p class="recipe-meta">${meta(x)}${x.reviewed ? ' · checked by a person' : ''}${x.status === 'hidden' ? ' · hidden' : ''}</p>
+${recipes.length ? html`<ol class="lib-grid">${recipes.map((x) => html`<li class="recipe lib-card"${views.cardAttr(views.recipeRef(x))}><h2><a href="/recipes/library/${x.slug}">${x.title}</a></h2>
+<p class="recipe-meta">${meta(x)}${x.reviewed ? ' · checked by a person' : ''}${x.status === 'hidden' ? ' · hidden' : ''}${views.cardCount(views.recipeRef(x))}</p>
 <p class="muted small">${x.ingredients.slice(0, 6).map((i) => i.name).join(', ')}${x.ingredients.length > 6 ? '…' : ''}</p></li>`)}</ol>`
         : html`<p class="muted">The first recipes are being written. Meanwhile, <a href="/recipes">get ideas from your own cupboard</a>.</p>`}
 ${pages > 1 ? html`<nav class="pager" aria-label="Pages">${pageNo > 1 ? html`<a href="/recipes/library${pageNo > 2 ? `?page=${pageNo - 1}` : ''}">${raw(glyphs.svg('arrow-left', { size: 14 }))} Newer</a>` : ''} <span>Page ${pageNo} of ${pages}</span> ${pageNo < pages ? html`<a href="/recipes/library?page=${pageNo + 1}">Older ${raw(glyphs.svg('arrow-right', { size: 14 }))}</a>` : ''}</nav>` : ''}`,
@@ -81,13 +83,15 @@ ${pages > 1 ? html`<nav class="pager" aria-label="Pages">${pageNo > 1 ? html`<a 
             ...(x.serves ? { recipeYield: `${x.serves} servings` } : {}), ...(x.minutes ? { totalTime: `PT${x.minutes}M` } : {}),
             author: { '@type': 'Organization', name: 'OpenVibe.Food' }, datePublished: x.created_at,
         }] : [];
+        const ref = views.recipeRef(x);   // null for a hidden recipe a member of staff opens: not counted, no number
         page(req, res, {
+            viewOpen: ref,
             title: x.title, index: Boolean(x.reviewed && x.status === 'published'), twin: true, localStyles: ['css/recipes.css'], styles: [showcase.STYLESHEET, 'kit.css'], jsonLd,
             answer: seoPages.recipeAnswer(x),
             description: `${x.title}: ${meta(x)}. A budget recipe from OpenVibe.Food's food list, written by AI.`,
             crumbs: [{ label: 'Recipe library', href: '/recipes/library' }, { label: x.title }],
             body: html`<article class="recipe lib-recipe">
-<header class="recipe-head"><h1>${x.title}</h1><p class="recipe-meta">${meta(x)}</p></header>
+<header class="recipe-head"><h1>${x.title}</h1><p class="recipe-meta">${meta(x)}${views.pageCount(ref)}</p></header>
 <p>${raw(kit.share({ title: x.title, url, text: `${x.title}: ${meta(x)}. A budget recipe from OpenVibe.Food's food list, written by AI.` }))}</p>
 <p class="notice">${AI_LINE}${x.reviewed ? ' A person at OpenVibe has checked this one.' : ''}</p>
 <div class="recipe-body">

@@ -119,6 +119,9 @@ API `/api/v1`: `GET /ping`, `GET /places`, `GET /foods[/:slug]`, `POST /plans`, 
   Awesome (shared glyphs).
 - "Calm reduces, only Off removes": a household/share preference reduces visibility; only an explicit delete removes.
 - Empty states use the shared kit; plans/about pages must show real content first (no placeholders).
+- Views: only openvibe-shared's ov-views.js and OpenVibe.Media's store, never a counter here. A public item's card
+  carries `data-ov-view` and the count place, a page opening one passes `viewOpen` (data-ov-view-open on `<main>`),
+  all through [server/render/views.js](server/render/views.js); a hidden recipe gets neither.
 
 ## Key Pitfalls
 

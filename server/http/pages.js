@@ -44,6 +44,7 @@ const householdChat = require('../food/household-chat');
 const { date: recallDate } = require('./recall-pages');
 const seo = require('openvibe-shared/seo');
 const { products } = require('openvibe-contracts');
+const views = require('../render/views');
 
 const SITE_NAME = 'OpenVibe.Food';
 const TAGLINE = 'What should we eat?';
@@ -88,9 +89,10 @@ ${panel ? html`<p class="food-search-note">Free, no account. Places from OpenStr
         // The source already drops a non-http(s) website from OSM (server/food/places.js); checked again here, so a
         // hostile or stale value can never reach an href. Anything but a safe URL simply shows no website link.
         const website = safeUrl(res_.website);
-        return html`<li class="place" id="${res_.id}">
+        const ref = views.placeRef(res_);
+        return html`<li class="place" id="${res_.id}"${views.cardAttr(ref)}>
 <p class="place-name"><b>${res_.name}</b> ${badge(res_.type_label)} ${res_.budget === true ? badge('budget', 'ok') : ''}</p>
-<p class="muted small">${km(res_.distance_km)} away${res_.address ? html` · ${res_.address}` : ''}${res_.operator ? html` · run by ${res_.operator}` : ''}</p>
+<p class="muted small">${km(res_.distance_km)} away${views.cardCount(ref)}${res_.address ? html` · ${res_.address}` : ''}${res_.operator ? html` · run by ${res_.operator}` : ''}</p>
 ${res_.opening_hours ? html`<p class="small">Opening hours: ${res_.opening_hours}</p>` : ''}
 ${res_.phone ? html`<p class="small">Phone: <a href="tel:${String(res_.phone).replace(/[^\d+]/g, '')}">${res_.phone}</a></p>` : ''}
 <p class="small">${website ? html`<a href="${website}" rel="noopener nofollow">Their website</a> · ` : ''}${website && res_.kind === 'foodbank' ? html`<a href="${watchHref(res_, website)}">Watch for changes</a> · ` : ''}<a href="${res_.osm_url}" rel="noopener nofollow">View on OpenStreetMap</a>${res_.wheelchair === true ? html` · wheelchair accessible` : ''}</p>
@@ -155,7 +157,7 @@ ${watchable ? html`<p class="muted small">Watch for changes opens OpenVibe.Watch
             id: 'meals', label: 'Cheap meals',
             html: html`<section class="sc-sec" aria-labelledby="h-meals"><h2 id="h-meals">Cheap meals from the recipe library</h2>
 <p class="sc-lede">The recipes that cost least per serving, with every ingredient priced from the food list. Written by OpenVibe.AI: check a recipe before you cook it. <a href="/recipes/library">All ${lib.total} recipes</a></p>
-<ul class="home-cards short">${lib.cheap.map((x) => html`<li><a href="/recipes/library/${x.slug}"><b>${x.title}</b><span class="hc-main"><strong>${money(x.cost / x.serves)}</strong> a serving</span><span class="hc-sub">${[`${money(x.cost)} to buy`, `serves ${x.serves}`, x.minutes ? `about ${x.minutes} min` : null].filter(Boolean).join(' · ')}</span></a></li>`)}</ul></section>`,
+<ul class="home-cards short">${lib.cheap.map((x) => html`<li${views.cardAttr(views.recipeRef(x))}><a href="/recipes/library/${x.slug}"><b>${x.title}</b><span class="hc-main"><strong>${money(x.cost / x.serves)}</strong> a serving</span><span class="hc-sub">${[`${money(x.cost)} to buy`, `serves ${x.serves}`, x.minutes ? `about ${x.minutes} min` : null].filter(Boolean).join(' · ')}${views.cardCount(views.recipeRef(x))}</span></a></li>`)}</ul></section>`,
         });
         panes.push({
             id: 'value', label: 'Food per dollar',
