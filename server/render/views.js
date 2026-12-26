@@ -13,6 +13,12 @@
  *
  * One item has one ref on every card and page, and the recipe feed hands the same ref to the sites that show it. A page
  * that shows one item passes its ref as `viewOpen` to the layout, which writes data-ov-view-open on <main>.
+ *
+ * Its style is one rule in public/css/app.css (.food-views): ov-views.js adds .ov-view-count once it has filled the
+ * place with the eye and the number, in the meta line's own size and colour, and only then the dot before it shows,
+ * with a no-break space before it (a plain space would collapse at the start of the inline-flex count). The rule is
+ * written short and its notes stay here, since the home page's stylesheet sits at its size budget
+ * (test/perf-budget.test.js).
  */
 const { raw, esc } = require('./html');
 

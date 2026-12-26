@@ -52,10 +52,7 @@ button.sc-btn.sc-primary { border: 0; }
 .places { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .place { border: 1px solid var(--border, #1f2d47); border-radius: 10px; padding: 10px 12px; background: var(--bg-card, #131c2e); }
 .attribution { border-top: 1px solid var(--border, #1f2d47); padding-top: 8px; margin-top: 16px; }
-/* A card's or page's views (server/render/views.js): openvibe-shared/ov-views.js fills the empty place with the eye and
-   the number in the meta line's own size and colour; the dot before it shows only once there is a number. */
-.food-views.ov-view-count { margin-inline-start: .3em; vertical-align: baseline; }
-.food-views.ov-view-count::before { content: "·"; margin-inline-end: .05em; }
+.food-views.ov-view-count:before{content:"\a0·"}
 /* Figures in an even grid: each card as wide as its neighbours, so a row never goes ragged (the plan's five figures
    sat at five widths on a phone; phone sweep, 2026-11-01). */
 .stats { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
