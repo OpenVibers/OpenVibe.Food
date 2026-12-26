@@ -466,16 +466,16 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         return null;
     }
 
-    /** The household's room on OpenVibe.Chat, with Pantry, an AI member that knows the plan and every cupboard. */
+    /** The household's room on OpenVibe.Chat, with Pantry, an AI member that knows the plan and the cupboards shared with it. */
     const chatDeps = (req) => ({ config, token: req.viewer && req.viewer.token, log: ctx.log || console });
     function chatSection(row, role, members) {
-        const intro = html`<p class="muted small">Pantry, the chat's AI member, knows this plan, what is still to buy and what everyone keeps in their pantry here: write <code>@pantry</code> to ask it what to cook.</p>`;
+        const intro = html`<p class="muted small">Pantry, the chat's AI member, knows this plan, what is still to buy, the shared pantry and the cupboards people chose to share: write <code>@pantry</code> to ask it what to cook.</p>`;
         if (row.chat_room) {
             return html`<h2 id="chat">The household chat</h2>${intro}
 <p><a class="sc-btn sc-primary" href="${config.chat.publicUrl}/r/${encodeURIComponent(row.chat_room)}">Open the household chat</a></p>
 <p class="muted small">A private room on OpenVibe.Chat for ${members.length + 1} ${members.length ? 'people' : 'person'}. ${role === 'owner' ? 'People who join the household are added when you open this page.' : ''}</p>`;
         }
-        if (role !== 'owner') return html`<h2 id="chat">The household chat</h2><p class="muted small">The plan's owner can start a private chat for the household, with an AI member that knows your pantries.</p>`;
+        if (role !== 'owner') return html`<h2 id="chat">The household chat</h2><p class="muted small">The plan's owner can start a private chat for the household, with an AI member that knows the plan and the shared pantry.</p>`;
         return html`<h2 id="chat">The household chat</h2>${intro}
 <form method="post" action="/plan/p/${row.id}/chat"><button class="sc-btn sc-primary" type="submit">Start the household chat</button></form>
 <p class="muted small">It makes a private room on OpenVibe.Chat for you${members.length ? ' and everyone in this household' : ''}. You can add more people and change Pantry in the room's settings.</p>`;
@@ -487,10 +487,11 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const audience = got.audience || (row.share_hash ? 'link' : 'private');
         const plan = typeof row.plan === 'string' ? JSON.parse(row.plan) : row.plan;
         const canUseHousehold = await store.householdAccess(s, signedIn(req) ? ownerOf(req) : null, row.id, { sharing: ctx.sharing });
-        const [members, ticks, pantryState, preferencesState] = await Promise.all([
+        const [members, ticks, pantryState, preferencesState, consents] = await Promise.all([
             store.listMembers(s, row.id), store.listTicks(s, row.id),
             canUseHousehold ? store.householdPantryState(s, row.id) : Promise.resolve({ items: [], revision: '' }),
             canUseHousehold ? store.householdPreferencesState(s, row.id) : Promise.resolve({ preferences: '', revision: '' }),
+            store.cupboardConsents(s, row.id),
         ]);
         const sharedPantry = pantryState.items;
         const pantryRevision = pantryState.revision;
@@ -508,6 +509,15 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         const showHousehold = role === 'owner' || role === 'member' || audience === 'people' || audience === 'private';
         const AUDIENCE_TEXT = { public: 'Everyone', link: 'Anyone with the link', people: 'Specific people', private: 'Only me' };
         const btn = (action, label, { cls = 'sc-btn', fields = {} } = {}) => html`<form method="post" action="/plan/p/${row.id}/${action}">${Object.entries(fields).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}<button class="${cls}" type="submit">${label}</button></form>`;
+        // Your own cupboard and Pantry: only the owner and join-link members are in what Pantry reads, so only they
+        // choose. Off until they say yes; the button says what pressing it does.
+        const inHousehold = me && (row.owner === me || members.some((m) => m.member === me));
+        const cupboardShared = inHousehold && consents.has(me);
+        const cupboardChoice = inHousehold ? html`<section id="my-cupboard">
+<h2>Your cupboard and Pantry</h2>
+<p class="muted small">${cupboardShared ? 'Pantry, the household chat\'s AI, can see your own cupboard, and can tell the household what is in it.' : 'Your own cupboard is private. Pantry, the household chat\'s AI, cannot see it unless you share it.'}</p>
+<form method="post" action="/plan/p/${row.id}/cupboard"><input type="hidden" name="share" value="${cupboardShared ? '0' : '1'}"><button class="sc-btn${cupboardShared ? '' : ' sc-primary'}" type="submit">${cupboardShared ? 'Stop sharing my cupboard' : 'Share my cupboard with Pantry'}</button></form>
+</section>` : '';
         const sharedSpace = canUseHousehold ? html`<section id="household-space">
 <h2>Shared pantry and preferences</h2>
 <p class="muted small">Only this household's owner and members see and change this shared space. It is separate from your personal cupboard and never shown to viewers or outside the household.</p>
@@ -537,6 +547,7 @@ ${foods.FOODS.filter((f) => f.group === gid).map((f) => html`<label class="pantr
 <p class="plan-share"><button type="button" class="sc-btn" data-ov-share-sheet data-kind="plan" data-id="${row.id}" data-title="${planTitle(row)}">Share</button> <span class="badge">${AUDIENCE_TEXT[audience] || 'Only me'}</span></p>
 ${problem ? notice(problem, 'warn') : ''}
 ${req.query && req.query.saved === 'household' ? notice('Household pantry and preferences saved.', 'ok') : ''}
+${req.query && req.query.saved === 'cupboard' ? notice(cupboardShared ? 'Pantry can see your cupboard now.' : 'Your cupboard is private to you.', 'ok') : ''}
 <h2>The shopping list</h2>
 <p class="muted small">${got_} of ${plan.shopping_list.length} got. ${canEdit ? 'A tick shows for everyone it is shared with.' : 'Only its owner and the people with Can edit tick it.'}</p>
 <ul class="shop-list">${plan.shopping_list.map((i) => {
@@ -555,6 +566,7 @@ ${members.map((m) => html`<li>${m.member === me ? 'You' : (m.name || 'Someone')}
 ${sharedPeople.map((m) => html`<li>${m.subject && m.subject.id === String(me).replace(/^user:/, '') ? 'You' : (m.display_name || m.username || 'Someone')} <span class="muted small">${m.role === 'editor' ? 'can edit' : 'can view'}${m.expires_at ? ` until ${String(m.expires_at).slice(0, 10)}` : ''}</span></li>`)}
 </ul>` : html`<p class="muted small">${people} ${people === 1 ? 'person' : 'people'} can open this plan. Its list of people is for them.</p>`}
 ${chatSection(row, role, members)}
+${cupboardChoice}
 ${sharedSpace}
 ${role === 'owner' ? html`<h2 id="plan-together">The household link</h2>
 <p class="muted small">A join link is a second way in, for someone who is not an OpenVibe account you can name: anyone signed in who opens it joins the household and ticks the list with you. The Share button above is the sheet's one; this link is yours to turn on and off.</p>
@@ -600,6 +612,13 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
         case 'leave':
             if (role === 'member') await store.removeMember(s, row.id, ownerOf(req));
             return res.redirect(303, '/plan/saved');
+        case 'cupboard': {
+            // A yes is written only while this person is still the owner or a member (store checks it in the write);
+            // a no always goes through.
+            const now = await store.setCupboardConsent(s, row.id, ownerOf(req), body.share === '1');
+            if (body.share === '1' && !now) return res.status(403).type('text/plain').send('Only this household\'s owner and its members share a cupboard with it.');
+            return res.redirect(303, `/plan/p/${row.id}?saved=cupboard#my-cupboard`);
+        }
         case 'household': {
             if (!await store.householdAccess(s, ownerOf(req), row.id, { sharing: ctx.sharing })) return res.status(403).type('text/plain').send('Only this household\'s owner and members change its shared pantry and preferences.');
             const b = req.body || {};
@@ -682,7 +701,7 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
         return page(req, res, {
             title: 'Join a household', crumbs: [{ label: 'Meal plan', href: '/plan' }, { label: 'Join' }], ...PLAN_STYLES,
             body: html`<h1>Join “${planTitle(row)}”?</h1>
-<p class="lede">You will see this meal plan (${row.people} people, ${row.days} days) and tick its shopping list off with everyone in the household. The household sees your name, ${nameOf(req)}. You can leave at any time.</p>
+<p class="lede">You will see this meal plan (${row.people} people, ${row.days} days) and tick its shopping list off with everyone in the household. The household sees your name, ${nameOf(req)}. Your own cupboard stays private unless you choose to share it. You can leave at any time.</p>
 <form method="post" action="/plan/join/${req.params.secret}"><button class="sc-btn sc-primary" type="submit">Join the household</button></form>`,
         });
     });

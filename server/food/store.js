@@ -107,10 +107,53 @@ async function addMember(s, planId, member, name, at) {
         const mine = await s.db.maybe('SELECT COUNT(*)::int AS n FROM food_plan_members WHERE member = $1', [member]);
         if (Number(mine.n) >= SHARED_PLANS_MAX) return 'food.plan.too_many';
         await s.db.exec('INSERT INTO food_plan_members (plan_id, member, name, joined_at) VALUES ($1, $2, $3, $4)', [planId, member, name || null, at]);
+        // A new membership starts without a cupboard yes, even if a removal raced an old one.
+        await s.db.exec('DELETE FROM food_household_cupboard_consent WHERE plan_id = $1 AND subject = $2', [planId, member]);
         return 'joined';
     });
 }
-const removeMember = (s, planId, member) => s.db.exec('DELETE FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, member]);
+/** Leave or be removed from a household: the membership and this person's cupboard consent for it go together. */
+const removeMember = (s, planId, member) => s.tx(async () => {
+    await s.db.exec('DELETE FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, member]);
+    await s.db.exec('DELETE FROM food_household_cupboard_consent WHERE plan_id = $1 AND subject = $2', [planId, member]);
+});
+
+// ── food_household_cupboard_consent ─────────────────────────
+/** The people of this household who chose to let its AI member read their own cupboard. No row is no. */
+const cupboardConsents = async (s, planId) => new Set((await s.db.many('SELECT subject FROM food_household_cupboard_consent WHERE plan_id = $1', [planId])).map((r) => r.subject));
+/**
+ * The own cupboards of the people who said yes for this household, subject → food slugs (empty when they list
+ * nothing). One statement reads the yes and the cupboard together, so a no saved before it is never read past.
+ */
+async function sharedCupboards(s, planId) {
+    const rows = await s.db.many(
+        `SELECT c.subject, p.item FROM food_household_cupboard_consent c LEFT JOIN food_pantry p ON p.owner = c.subject
+         WHERE c.plan_id = $1 ORDER BY c.subject, p.item`, [planId]);
+    const out = new Map();
+    for (const r of rows) {
+        if (!out.has(r.subject)) out.set(r.subject, []);
+        if (r.item != null) out.get(r.subject).push(r.item);
+    }
+    return out;
+}
+/**
+ * Say yes or no for one person and one household. A yes is written only while the person is this plan's owner or a
+ * member, checked in the same statement as the write, so a removal or a hand-over in between cannot leave a yes
+ * behind; a no always goes through. Returns whether the person shares their cupboard now.
+ */
+async function setCupboardConsent(s, planId, subject, share, at = s.iso()) {
+    if (!share) {
+        await s.db.exec('DELETE FROM food_household_cupboard_consent WHERE plan_id = $1 AND subject = $2', [planId, subject]);
+        return false;
+    }
+    await s.db.exec(
+        `INSERT INTO food_household_cupboard_consent (plan_id, subject, granted_at)
+         SELECT $1, $2, $3 WHERE EXISTS (SELECT 1 FROM food_plans WHERE id = $1 AND owner = $2)
+                              OR EXISTS (SELECT 1 FROM food_plan_members WHERE plan_id = $1 AND member = $2)
+         ON CONFLICT (plan_id, subject) DO NOTHING`,
+        [planId, subject, at]);
+    return Boolean(await s.db.maybe('SELECT 1 AS ok FROM food_household_cupboard_consent WHERE plan_id = $1 AND subject = $2', [planId, subject]));
+}
 
 const HOUSEHOLD_PANTRY_MAX = 200;
 const HOUSEHOLD_PREFERENCES_MAX = 1000;
@@ -279,6 +322,7 @@ module.exports = {
     cacheGet, cachePut, cachePrune, startCachePrune,
     insertPlan, planRow, listPlans, deletePlan, planToWire,
     planForViewer, setChatRoom, setShareHash, planByShareHash, listMembers, listSharedPlans, addMember, removeMember, listTicks, tick, untick,
+    cupboardConsents, sharedCupboards, setCupboardConsent,
     MEMBERS_MAX, SHARED_PLANS_MAX, HOUSEHOLD_PANTRY_MAX, HOUSEHOLD_PREFERENCES_MAX,
     getHouseholdPantry, setHouseholdPantry, householdPantryRevision, householdPantryState,
     getHouseholdPreferences, setHouseholdPreferences, householdPreferencesRevision, householdPreferencesState, householdAccess,
