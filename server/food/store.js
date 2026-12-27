@@ -71,6 +71,8 @@ const SHARED_PLANS_MAX = 50;     // households one person may belong to
  * 'member' (a household member or a Specific-people editor: they tick the shopping list) or 'viewer' (shared with
  * them, read only). The share row decides when there is one; a plan that predates the backfill falls back to the
  * household link's own rule. Legacy food_plan_members members keep editing (their join link still means Can edit).
+ * `joined` says this person has a join-link membership (a food_plan_members row): only that one they can leave
+ * themselves; a Share-sheet grant is the owner's to take back.
  */
 async function planForViewer(s, viewer, id, { sharing = null } = {}) {
     const row = await s.db.maybe('SELECT * FROM food_plans WHERE id = $1', [id]);
@@ -84,11 +86,11 @@ async function planForViewer(s, viewer, id, { sharing = null } = {}) {
                 sharing.canView(viewer, id).catch(() => false),
                 sharing.canEdit(viewer, id).catch(() => false),
             ]);
-            if (view || edit || memberRow) return { row, role: edit || memberRow ? 'member' : 'viewer', canEdit: Boolean(edit || memberRow), audience };
+            if (view || edit || memberRow) return { row, role: edit || memberRow ? 'member' : 'viewer', canEdit: Boolean(edit || memberRow), joined: Boolean(memberRow), audience };
             return null;
         }
     }
-    return memberRow ? { row, role: 'member', canEdit: true, audience: row.share_hash ? 'link' : 'private' } : null;
+    return memberRow ? { row, role: 'member', canEdit: true, joined: true, audience: row.share_hash ? 'link' : 'private' } : null;
 }
 const setChatRoom = (s, owner, id, slug) => s.db.exec('UPDATE food_plans SET chat_room = $3 WHERE owner = $1 AND id = $2', [owner, id, slug]);
 const setShareHash = (s, owner, id, hash) => s.db.exec('UPDATE food_plans SET share_hash = $3 WHERE owner = $1 AND id = $2', [owner, id, hash]);
