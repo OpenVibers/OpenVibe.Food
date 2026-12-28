@@ -470,7 +470,14 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
 
     /** The household's room on OpenVibe.Chat, with Pantry, an AI member that knows the plan and the cupboards shared with it. */
     const chatDeps = (req) => ({ config, token: req.viewer && req.viewer.token, log: ctx.log || console });
-    function chatSection(row, role, members) {
+    /**
+     * The room is for the owner and the join-link members only. A Share-sheet grant is not added: it can be downgraded,
+     * revoked or run out with no request to Food, and nothing would take that person out of the room again.
+     */
+    function chatSection(row, role, members, joined) {
+        if (role !== 'owner' && !joined) {
+            return html`<h2 id="chat">The household chat</h2><p class="muted small">The household chat is for the plan's owner and the people who joined with the household link.</p>`;
+        }
         const intro = html`<p class="muted small">Pantry, the chat's AI member, knows this plan, what is still to buy, the shared pantry and the cupboards people chose to share: write <code>@pantry</code> to ask it what to cook.</p>`;
         if (row.chat_room) {
             return html`<h2 id="chat">The household chat</h2>${intro}
@@ -567,7 +574,7 @@ ${showHousehold ? html`<ul class="household">
 ${members.map((m) => html`<li>${m.member === me ? 'You' : (m.name || 'Someone')} <span class="muted small">joined ${time(m.joined_at)}</span>${role === 'owner' ? btn('remove', 'Remove', { fields: { member: m.member } }) : ''}</li>`)}
 ${sharedPeople.map((m) => html`<li>${m.subject && m.subject.id === String(me).replace(/^user:/, '') ? 'You' : (m.display_name || m.username || 'Someone')} <span class="muted small">${m.role === 'editor' ? 'can edit' : 'can view'}${m.expires_at ? ` until ${String(m.expires_at).slice(0, 10)}` : ''}</span></li>`)}
 </ul>` : html`<p class="muted small">${people} ${people === 1 ? 'person' : 'people'} can open this plan. Its list of people is for them.</p>`}
-${chatSection(row, role, members)}
+${chatSection(row, role, members, Boolean(got.joined))}
 ${cupboardChoice}
 ${sharedSpace}
 ${role === 'owner' ? html`<h2 id="plan-together">The household link</h2>
@@ -576,7 +583,8 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
 <p class="share-link"><input type="text" readonly value="${link}" aria-label="Share link"></p></div>` : ''}
 <p class="muted small">${row.share_hash ? 'A join link is on.' : 'No join link is on.'}</p>
 <div class="plan-actions">${btn('share', row.share_hash ? 'Make a new join link' : 'Make a join link')}${row.share_hash ? btn('unshare', 'Turn the link off') : ''}${btn('delete', 'Delete this plan', { cls: 'sc-btn danger' })}</div>`
-                : role === 'viewer' ? '' : html`<div class="plan-actions">${btn('leave', 'Leave this household', { cls: 'sc-btn danger' })}</div>`}`,
+                : role === 'viewer' ? '' : got.joined ? html`<div class="plan-actions">${btn('leave', 'Leave this household', { cls: 'sc-btn danger' })}</div>`
+                    : html`<p class="muted small" id="leave">You were added with the Share button. To leave, ask the plan’s owner to remove you.</p>`}`,
         }, status);
     }
 
@@ -611,9 +619,16 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             else await store.tick(s, row.id, item, ownerOf(req), nameOf(req), s.iso());
             return back();
         }
-        case 'leave':
-            if (role === 'member') await store.removeMember(s, row.id, ownerOf(req));
-            return res.redirect(303, '/plan/saved');
+        case 'leave': {
+            // Only a join-link membership is the person's own to end; a Share-sheet grant is the owner's to take back.
+            if (role === 'member' && !got.joined) return res.status(409).type('text/plain').send('You were added with the Share button. To leave, ask the plan’s owner to remove you.');
+            if (!got.joined) return res.redirect(303, '/plan/saved');
+            await store.removeMember(s, row.id, ownerOf(req));
+            // Someone who still has Can edit through the Share sheet is shown the plan and its #leave note; a Can view
+            // reader's page has no such note, so they go to their plans like everyone else.
+            const still = await store.planForViewer(s, ownerOf(req), row.id, { sharing: ctx.sharing });
+            return res.redirect(303, still && still.role === 'member' ? `/plan/p/${row.id}#leave` : '/plan/saved');
+        }
         case 'cupboard': {
             // A yes is written only while this person is still the owner or a member (store checks it in the write);
             // a no always goes through.
