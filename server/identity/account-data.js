@@ -1,18 +1,18 @@
 'use strict';
 
 /**
- * Account export and deletion → Food (ADR-033; openvibe-sdk/account-data). Food holds eight things of a person's:
+ * Account export and deletion → Food (ADR-033; openvibe-sdk/account-data). Food holds nine things of a person's:
  * their saved meal plans, their pantry list and their recipe suggestions (plans and pantry under
  * `owner = user:usr_…`, recipe suggestions under `subject_id = user:usr_…`), and, from plan together, the households
  * they joined (`member`), the shopping-list items they ticked (`ticked_by`), the shared household pantry items they
- * added (`added_by`), the household preferences they last edited (`updated_by`) and the households they let read their
- * own cupboard (`subject`). All are deleted whole and nothing
- * is kept: a plan's own members, ticks, shared pantry and preferences go with it (ON DELETE CASCADE); a member's tick
- * on someone else's plan goes, and that item shows as not yet got.
+ * added (`added_by`), the household preferences they last edited (`updated_by`), the households they let read their
+ * own cupboard (`subject`) and the household rooms they still have to be taken out of (`member`). All are deleted
+ * whole and nothing is kept: a plan's own members, ticks, shared pantry and preferences go with it (ON DELETE
+ * CASCADE); a member's tick on someone else's plan goes, and that item shows as not yet got.
  *
  *   network.account.export_requested  plans.json, pantry.json, recipe-suggestions.json, households.json,
- *                                     shopping-ticks.json, household-pantry.json, household-preferences.json and
- *                                     household-cupboard-consent.json,
+ *                                     shopping-ticks.json, household-pantry.json, household-preferences.json,
+ *                                     household-cupboard-consent.json and household-chat-leaves.json,
  *                                     pushed to Network (POST /internal/account-exports/:id/parts) with this
  *                                     service's token.
  *   network.account.deleted           the same rows go, and Food confirms with counts.
@@ -41,6 +41,8 @@ const TABLES = [
     { table: 'food_household_preferences', subject: 'updated_by', value: (usr) => `user:${usr}`, file: 'household-preferences.json' },
     // The households a person let read their own cupboard (migrations/0016).
     { table: 'food_household_cupboard_consent', subject: 'subject', value: (usr) => `user:${usr}`, file: 'household-cupboard-consent.json' },
+    // The household rooms a person left while Chat could not yet take them out (migrations/0017).
+    { table: 'food_household_chat_leaves', subject: 'member', value: (usr) => `user:${usr}`, file: 'household-chat-leaves.json' },
 ];
 
 /** The account-data handle for Food's store (server/db.js createStore). */

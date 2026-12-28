@@ -482,7 +482,7 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         if (row.chat_room) {
             return html`<h2 id="chat">The household chat</h2>${intro}
 <p><a class="sc-btn sc-primary" href="${config.chat.publicUrl}/r/${encodeURIComponent(row.chat_room)}">Open the household chat</a></p>
-<p class="muted small">A private room on OpenVibe.Chat for ${members.length + 1} ${members.length ? 'people' : 'person'}. ${role === 'owner' ? 'People who join the household are added when you open this page.' : ''}</p>`;
+<p class="muted small">A private room on OpenVibe.Chat for ${members.length + 1} ${members.length ? 'people' : 'person'}. ${role === 'owner' ? 'People who join the household are added when you open this page. Anyone you remove leaves the room too.' : ''}</p>`;
         }
         if (role !== 'owner') return html`<h2 id="chat">The household chat</h2><p class="muted small">The plan's owner can start a private chat for the household, with an AI member that knows the plan and the shared pantry.</p>`;
         return html`<h2 id="chat">The household chat</h2>${intro}
@@ -509,7 +509,7 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
         const sharedPeople = ctx.sharing && role === 'owner' ? await ctx.sharing.membersOf(ownerOf(req), row.id).catch(() => []) : [];
-        if (role === 'owner' && row.chat_room) householdChat.syncMembers(chatDeps(req), row, members).catch(() => {});
+        if (role === 'owner' && row.chat_room) householdChat.syncMembers(chatDeps(req), s, row, members).catch(() => {});
         const ticked = new Map(ticks.map((t) => [t.item, t]));
         const got_ = plan.shopping_list.filter((i) => ticked.has(i.slug)).length;
         const me = signedIn(req) ? ownerOf(req) : null;
@@ -623,7 +623,7 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             // Only a join-link membership is the person's own to end; a Share-sheet grant is the owner's to take back.
             if (role === 'member' && !got.joined) return res.status(409).type('text/plain').send('You were added with the Share button. To leave, ask the plan’s owner to remove you.');
             if (!got.joined) return res.redirect(303, '/plan/saved');
-            await store.removeMember(s, row.id, ownerOf(req));
+            await householdChat.removeMember(chatDeps(req), s, row, ownerOf(req), { self: true });
             // Someone who still has Can edit through the Share sheet is shown the plan and its #leave note; a Can view
             // reader's page has no such note, so they go to their plans like everyone else.
             const still = await store.planForViewer(s, ownerOf(req), row.id, { sharing: ctx.sharing });
@@ -695,7 +695,7 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             return res.redirect(303, `/plan/p/${row.id}#chat`);
         }
         if (req.params.action === 'unshare') await store.setShareHash(s, ownerOf(req), row.id, null);
-        if (req.params.action === 'remove') { const m = str(body.member, 80); if (m) await store.removeMember(s, row.id, m); }
+        if (req.params.action === 'remove') { const m = str(body.member, 80); if (m) await householdChat.removeMember(chatDeps(req), s, row, m); }
         if (req.params.action === 'delete') { await store.deletePlan(s, ownerOf(req), row.id); return res.redirect(303, '/plan/saved'); }
         return back();
     });

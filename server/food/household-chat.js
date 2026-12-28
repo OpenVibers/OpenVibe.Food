@@ -11,8 +11,12 @@
  *
  *   contextOf(s, planId)                          → { text, source, updated_at } | null
  *   openRoom(deps, s, row, members)               → { ok, slug } | { ok: false, detail }
- *   syncMembers(deps, row, members)               adds members who joined since (the owner's page view, at most every
- *                                                 ten minutes a plan)
+ *   syncMembers(deps, s, row, members)            takes out anyone who left while Chat could not answer, then adds
+ *                                                 members who joined since (the owner's page view, at most every ten
+ *                                                 minutes a plan)
+ *   removeMember(deps, s, row, member, { self })  ends a membership: the household's rows, then the room (the owner
+ *                                                 removes them, or they leave, each with their own token); a room
+ *                                                 Chat did not confirm is retried by the owner's next sync
  *
  * deps: { config, token, fetchImpl, log }. Food stores only the room's slug (food_plans.chat_room).
  */
@@ -91,31 +95,94 @@ async function openRoom(deps, s, row, members) {
         if (!mine.ok || !mine.body || !mine.body.room || mine.body.room.role !== 'owner') return { ok: false, detail: 'A room with this household\'s address already exists on OpenVibe.Chat.' };
         made = mine;
     }
-    await addMembers(deps, slug, members);
-    const ai = await chatCall(deps, 'POST', `/${slug}/ai-members`, { name: AI_NAME, persona: PERSONA, link_service: 'food', link_resource: row.id });
-    if (!ai.ok && ai.status !== 409) (deps.log || console).warn(`[Food] household chat ${slug}: adding ${AI_NAME} answered ${ai.status}`);
+    // The room is the household's from here on, before anyone is added: someone who leaves while the members are
+    // being added is then recorded to be taken out of it (store.removeMember reads the room in its transaction).
     await store.setChatRoom(s, row.owner, row.id, slug);
     synced.set(row.id, Date.now());
+    await addMembers(deps, s, row.id, slug, members);
+    const ai = await chatCall(deps, 'POST', `/${slug}/ai-members`, { name: AI_NAME, persona: PERSONA, link_service: 'food', link_resource: row.id });
+    if (!ai.ok && ai.status !== 409) (deps.log || console).warn(`[Food] household chat ${slug}: adding ${AI_NAME} answered ${ai.status}`);
     return { ok: true, slug };
 }
 
-async function addMembers(deps, slug, members) {
+const isMember = async (s, planId, member) => Boolean(await s.db.maybe('SELECT 1 AS one FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, member]));
+
+/**
+ * Add the household's members to its room. The list was read before the calls, so each person is checked again right
+ * before their add (someone who left meanwhile is not added) and right after it (someone who left while the add was
+ * on its way is taken out again): a removal never ends with the person in the room.
+ */
+async function addMembers(deps, s, planId, slug, members) {
     for (const m of members) {
+        if (!await isMember(s, planId, m.member)) continue;
         const r = await chatCall(deps, 'POST', `/${slug}/members`, { subject: subjectOf(m.member), role: 'member' });
-        if (!r.ok) (deps.log || console).warn(`[Food] household chat ${slug}: a member could not be added (${r.status})`);
+        if (!r.ok) { (deps.log || console).warn(`[Food] household chat ${slug}: a member could not be added (${r.status})`); continue; }
+        if (!await isMember(s, planId, m.member)) await takeOut(deps, s, planId, slug, m.member);
     }
 }
 
-/** On the owner's page view: add anyone who joined the household since the last sync (every ten minutes at most). */
-async function syncMembers(deps, row, members, { now = Date.now() } = {}) {
+/**
+ * Take one person out of the room: they leave themselves (self, their token) or the owner removes them (role none,
+ * the owner's token). Out means Chat said so, or answered 404 (no such room or account, or not theirs to read: they
+ * are not in it); then the row that says they are still to be taken out goes. Anything else keeps the row. → done
+ */
+async function takeOut(deps, s, planId, slug, member, { self = false } = {}) {
+    const log = deps.log || console;
+    let r;
+    try {
+        r = self
+            ? await chatCall(deps, 'POST', `/${slug}/leave`)
+            : await chatCall(deps, 'POST', `/${slug}/members`, { subject: subjectOf(member), role: 'none' });
+    } catch (err) {
+        log.warn(`[Food] household chat ${slug}: a member could not be taken out (${err && err.name})`);
+        return false;
+    }
+    if (!r.ok && r.status !== 404) { log.warn(`[Food] household chat ${slug}: a member could not be taken out (${r.status})`); return false; }
+    await s.db.exec('DELETE FROM food_household_chat_leaves WHERE plan_id = $1 AND member = $2', [planId, member]);
+    return true;
+}
+
+/** The people still to be taken out of the room (left or removed while Chat could not confirm it), as the owner. */
+async function takeOutLeft(deps, s, row) {
+    const left = await s.db.many(
+        `SELECT l.member FROM food_household_chat_leaves l WHERE l.plan_id = $1
+           AND NOT EXISTS (SELECT 1 FROM food_plan_members m WHERE m.plan_id = l.plan_id AND m.member = l.member)
+         ORDER BY l.since LIMIT 50`, [row.id]);
+    for (const { member } of left) {
+        if (member === row.owner || await isMember(s, row.id, member)) continue;
+        await takeOut(deps, s, row.id, row.chat_room, member);
+    }
+}
+
+/**
+ * On the owner's page view (every ten minutes at most): take out anyone who left while Chat could not answer, then add
+ * anyone who joined the household since the last sync.
+ */
+async function syncMembers(deps, s, row, members, { now = Date.now() } = {}) {
     if (!row.chat_room || !deps.token) return;
     const last = synced.get(row.id) || 0;
     if (now - last < 600_000) return;
     synced.set(row.id, now);
     if (synced.size > 2000) synced.delete(synced.keys().next().value);
-    await addMembers(deps, row.chat_room, members);
+    await takeOutLeft(deps, s, row);
+    await addMembers(deps, s, row.id, row.chat_room, members);
+}
+
+/**
+ * Someone stops being in the household: the owner removes them, or they leave (self). Their membership and their
+ * cupboard yes end first, whatever Chat answers, and when the household has a room the same transaction records that
+ * they are to be taken out of it; then they are, so the room keeps exactly the household's people. The owner takes
+ * them out (role none); someone leaving leaves the room themselves, each with their own Network token. When Chat does
+ * not confirm it (down, slow, no token), the owner's next page view takes them out (the sync is let run at once).
+ * Only someone who was in the household leaves the room: anyone the owner added in Chat by hand stays.
+ */
+async function removeMember(deps, s, row, member, { self = false } = {}) {
+    const slug = await store.removeMember(s, row.id, member);
+    if (!slug) return;
+    if (!deps.token) (deps.log || console).warn(`[Food] household chat ${slug}: no Network token to take a member out`);
+    if (!deps.token || !await takeOut(deps, s, row.id, slug, member, { self })) synced.delete(row.id);
 }
 
 function _reset() { synced.clear(); }
 
-module.exports = { AI_NAME, contextOf, openRoom, syncMembers, _reset };
+module.exports = { AI_NAME, contextOf, openRoom, syncMembers, removeMember, _reset };
