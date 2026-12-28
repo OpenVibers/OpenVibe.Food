@@ -13,6 +13,8 @@
  *   openRoom(deps, s, row, members)               → { ok, slug } | { ok: false, detail }
  *   syncMembers(deps, row, members)               adds members who joined since (the owner's page view, at most every
  *                                                 ten minutes a plan)
+ *   removeMember(deps, s, row, member, { self })  ends a membership: the household's rows, then the room (the owner
+ *                                                 removes them, or they leave, each with their own token)
  *
  * deps: { config, token, fetchImpl, log }. Food stores only the room's slug (food_plans.chat_room).
  */
@@ -116,6 +118,29 @@ async function syncMembers(deps, row, members, { now = Date.now() } = {}) {
     await addMembers(deps, row.chat_room, members);
 }
 
+/**
+ * Someone stops being in the household: the owner removes them, or they leave (self). Their membership and their
+ * cupboard yes end first, whatever Chat answers; then, when the household has a room, they are taken out of it, so the
+ * room keeps exactly the household's people. The owner takes them out (role none); someone leaving leaves the room
+ * themselves. Each call is made with the caller's own Network token.
+ */
+async function removeMember(deps, s, row, member, { self = false } = {}) {
+    const was = await s.db.maybe('SELECT 1 AS one FROM food_plan_members WHERE plan_id = $1 AND member = $2', [row.id, member]);
+    await store.removeMember(s, row.id, member);
+    // Only someone who was in the household leaves the room: anyone the owner added in Chat by hand stays.
+    if (!was || !row.chat_room || member === row.owner) return;
+    const log = deps.log || console;
+    if (!deps.token) { log.warn(`[Food] household chat ${row.chat_room}: no Network token to take a member out`); return; }
+    try {
+        const r = self
+            ? await chatCall(deps, 'POST', `/${row.chat_room}/leave`)
+            : await chatCall(deps, 'POST', `/${row.chat_room}/members`, { subject: subjectOf(member), role: 'none' });
+        if (!r.ok) log.warn(`[Food] household chat ${row.chat_room}: a member could not be taken out (${r.status})`);
+    } catch (err) {
+        log.warn(`[Food] household chat ${row.chat_room}: a member could not be taken out (${err && err.name})`);
+    }
+}
+
 function _reset() { synced.clear(); }
 
-module.exports = { AI_NAME, contextOf, openRoom, syncMembers, _reset };
+module.exports = { AI_NAME, contextOf, openRoom, syncMembers, removeMember, _reset };
