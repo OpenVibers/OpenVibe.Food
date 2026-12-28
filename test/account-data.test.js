@@ -17,6 +17,7 @@ const { testDb } = require('./helpers/db');
 const A = 'usr_01JZ0000000000000000000AAA';
 const B = 'usr_01JZ0000000000000000000BBB';
 const OLD = 'usr_01JZ0000000000000000000MRG';
+const C = 'usr_01JZ0000000000000000000CCC';
 const EXP = 'exp_01JZ0000000000000000000EXP';
 const DEL = 'del_01JZ0000000000000000000DEX';
 // Fixture secrets, built so they never look like a real key to a scanner.
@@ -63,6 +64,12 @@ async function joinB(t) {
     await foodStore.setHouseholdPantry(s, bPlan, `user:${A}`, ['canned-beans']);
     await foodStore.setHouseholdPreferences(s, bPlan, `user:${A}`, 'No peanuts; cheap dinners.');
     await foodStore.setCupboardConsent(s, bPlan, `user:${A}`, true);
+    // A also left C's household, which has a room on Chat, before Chat took them out of it (migrations/0017).
+    const cPlan = s.newId('pln');
+    await foodStore.insertPlan(s, { id: cPlan, owner: `user:${C}`, title: 'person-c', people: 2, days: 3, budget: null, plan: { days: [] }, created_at: s.iso() });
+    await foodStore.setChatRoom(s, `user:${C}`, cPlan, 'household-c');
+    await foodStore.addMember(s, cPlan, `user:${A}`, 'Person A', s.iso());
+    assert.strictEqual(await foodStore.removeMember(s, cPlan, `user:${A}`), 'household-c');
     return bPlan;
 }
 
@@ -100,12 +107,13 @@ async function joinB(t) {
             assert.ok(part, 'the part was pushed to Network');
             assert.strictEqual(part.auth, 'Bearer tok_food', 'with this service\'s own token');
             assert.strictEqual(part.body.subject, A);
-            assert.deepStrictEqual(part.body.files.map((f) => f.name).sort(), ['household-cupboard-consent.json', 'household-pantry.json', 'household-preferences.json', 'households.json', 'pantry.json', 'plans.json', 'recipe-suggestions.json', 'shopping-ticks.json']);
+            assert.deepStrictEqual(part.body.files.map((f) => f.name).sort(), ['household-chat-leaves.json', 'household-cupboard-consent.json', 'household-pantry.json', 'household-preferences.json', 'households.json', 'pantry.json', 'plans.json', 'recipe-suggestions.json', 'shopping-ticks.json']);
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'households.json').content.map((m) => m.plan_id), [bPlan], 'the household A joined');
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'shopping-ticks.json').content.map((x) => x.item), ['oats'], 'what A ticked');
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'household-pantry.json').content.map((x) => x.item), ['canned-beans'], 'the shared pantry item A added');
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'household-preferences.json').content.map((x) => x.preferences), ['No peanuts; cheap dinners.'], 'the preferences A edited');
             assert.deepStrictEqual(part.body.files.find((f) => f.name === 'household-cupboard-consent.json').content.map((x) => x.plan_id), [bPlan], 'the household A let read their cupboard');
+            assert.deepStrictEqual(part.body.files.find((f) => f.name === 'household-chat-leaves.json').content.map((x) => x.member), [`user:${A}`], 'the room A is still to be taken out of');
             const plans = part.body.files.find((f) => f.name === 'plans.json').content;
             assert.strictEqual(plans.length, 1);
             assert.strictEqual(plans[0].title, 'person-a');
@@ -139,10 +147,11 @@ async function joinB(t) {
             assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_household_pantry WHERE plan_id = $1', [bPlan]), 0, 'the shared pantry item A added is gone');
             assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_household_preferences WHERE plan_id = $1', [bPlan]), 0, 'the preferences A last edited are gone');
             assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_household_cupboard_consent WHERE plan_id = $1', [bPlan]), 0, 'A\'s cupboard yes is gone');
+            assert.strictEqual(await t.ctx.s.db.value('SELECT count(*)::int FROM food_household_chat_leaves WHERE member = $1', [`user:${A}`]), 0, 'the room A left is no longer noted');
 
             const confirmation = stub.calls.find((c) => c.url === `/internal/account-deletions/${DEL}/confirmations`);
             assert.ok(confirmation, 'the confirmation was sent');
-            assert.deepStrictEqual(confirmation.body.erased, { food_plans: 1, food_pantry: 1, food_recipe_suggestions: 1, food_plan_members: 1, food_plan_ticks: 1, food_household_pantry: 1, food_household_preferences: 1, food_household_cupboard_consent: 1 });
+            assert.deepStrictEqual(confirmation.body.erased, { food_plans: 1, food_pantry: 1, food_recipe_suggestions: 1, food_plan_members: 1, food_plan_ticks: 1, food_household_pantry: 1, food_household_preferences: 1, food_household_cupboard_consent: 1, food_household_chat_leaves: 1 });
             assert.deepStrictEqual(confirmation.body.retained, {});
             assert.ok(!Number.isNaN(Date.parse(confirmation.body.completed_at)));
 

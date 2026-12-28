@@ -111,13 +111,26 @@ async function addMember(s, planId, member, name, at) {
         await s.db.exec('INSERT INTO food_plan_members (plan_id, member, name, joined_at) VALUES ($1, $2, $3, $4)', [planId, member, name || null, at]);
         // A new membership starts without a cupboard yes, even if a removal raced an old one.
         await s.db.exec('DELETE FROM food_household_cupboard_consent WHERE plan_id = $1 AND subject = $2', [planId, member]);
+        // Back in the household: they are no longer to be taken out of its room (the owner's next sync adds them).
+        await s.db.exec('DELETE FROM food_household_chat_leaves WHERE plan_id = $1 AND member = $2', [planId, member]);
         return 'joined';
     });
 }
-/** Leave or be removed from a household: the membership and this person's cupboard consent for it go together. */
-const removeMember = (s, planId, member) => s.tx(async () => {
-    await s.db.exec('DELETE FROM food_plan_members WHERE plan_id = $1 AND member = $2', [planId, member]);
+/**
+ * Leave or be removed from a household: the membership and this person's cupboard consent for it go together. When the
+ * household has a room on Chat (read here, in the same transaction), a row says this person is still to be taken out
+ * of it (migrations/0017), so a Chat that cannot answer now is asked again later. Returns the room's slug when they
+ * are to be taken out of one, else null (they were not a member, they own the plan, or there is no room).
+ */
+const removeMember = (s, planId, member, at = s.iso()) => s.tx(async () => {
+    const was = await s.db.maybe('DELETE FROM food_plan_members WHERE plan_id = $1 AND member = $2 RETURNING member', [planId, member]);
     await s.db.exec('DELETE FROM food_household_cupboard_consent WHERE plan_id = $1 AND subject = $2', [planId, member]);
+    if (!was) return null;
+    const plan = await s.db.maybe('SELECT owner, chat_room FROM food_plans WHERE id = $1', [planId]);
+    if (!plan || !plan.chat_room || plan.owner === member) return null;
+    await s.db.exec(`INSERT INTO food_household_chat_leaves (plan_id, member, since) VALUES ($1, $2, $3)
+        ON CONFLICT (plan_id, member) DO UPDATE SET since = EXCLUDED.since`, [planId, member, at]);
+    return plan.chat_room;
 });
 
 // ── food_household_cupboard_consent ─────────────────────────

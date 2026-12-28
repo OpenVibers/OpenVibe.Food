@@ -509,7 +509,7 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
         const sharedPeople = ctx.sharing && role === 'owner' ? await ctx.sharing.membersOf(ownerOf(req), row.id).catch(() => []) : [];
-        if (role === 'owner' && row.chat_room) householdChat.syncMembers(chatDeps(req), row, members).catch(() => {});
+        if (role === 'owner' && row.chat_room) householdChat.syncMembers(chatDeps(req), s, row, members).catch(() => {});
         const ticked = new Map(ticks.map((t) => [t.item, t]));
         const got_ = plan.shopping_list.filter((i) => ticked.has(i.slug)).length;
         const me = signedIn(req) ? ownerOf(req) : null;
