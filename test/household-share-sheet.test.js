@@ -4,11 +4,12 @@
  *
  *   - "Leave this household" is offered to a join-link member, who really leaves; somebody added with Can edit is
  *     told to ask the owner, and a leave they send answers 409 instead of pretending it worked;
- *   - the household chat is for the owner, the join-link members and the Can edit people: they are added when the
- *     room is made and when the owner opens the page later, and counted; a Can view reader is not added and gets no
- *     link to a room they are not in;
- *   - a plan from before sharing still starts its chat; a share list that cannot be read stops the chat from
- *     starting instead of making a room without them.
+ *   - the household chat is for the owner and the join-link members only: a Share-sheet grant (Can edit or Can view)
+ *     is never added to the room, when it is made or on the owner's later page views, so a grant that is downgraded,
+ *     revoked or runs out leaves nobody behind in the room; those people get no link to a room they are not in;
+ *   - a join-link member who still has Can edit is shown the plan's #leave note; one who has only Can view goes to
+ *     their plans, as before;
+ *   - a plan from before sharing still starts its chat.
  */
 const assert = require('assert');
 const http = require('http');
@@ -85,29 +86,35 @@ function startChat() {
             assert.ok(leePage.text.includes(`action="/plan/p/${id}/leave"`), 'a join-link member can leave');
         });
 
-        await check('the household chat adds the Can edit people with the join-link members, counts them, and leaves Can view out', async () => {
+        await check('the household chat is for the join-link members: Can edit and Can view people are never added, nor after a downgrade', async () => {
             const started = await t.get(`/plan/p/${id}/chat`, { as: kim, method: 'POST', form: {}, headers: SAME });
             assert.strictEqual(started.status, 303, started.text.slice(0, 300));
             const slug = `household-${id.slice(-10).toLowerCase()}`;
-            assert.deepStrictEqual(memberCalls(slug).sort(), [bo.subject, lee.subject].sort(), 'join-link and Can edit people, once each, no Can view');
+            assert.deepStrictEqual(memberCalls(slug), [lee.subject], 'only the join-link member; no Share-sheet person');
 
             const mine = await t.get(`/plan/p/${id}`, { as: kim });
-            assert.ok(mine.text.includes('A private room on OpenVibe.Chat for 3 people'), 'the owner, lee and bo');
-            const boPage = await t.get(`/plan/p/${id}`, { as: bo });
-            assert.ok(boPage.text.includes(`href="https://openvibe.chat/r/${slug}"`), 'a Can edit person is in the room and gets its link');
-            assert.ok(boPage.text.includes('for 3 people'));
-            const cyPage = await t.get(`/plan/p/${id}`, { as: cy });
-            assert.strictEqual(cyPage.status, 200);
-            assert.ok(!cyPage.text.includes('openvibe.chat/r/'), 'no link to a room a reader is not in');
-            assert.ok(cyPage.text.includes('people who can edit it'));
+            assert.ok(mine.text.includes('A private room on OpenVibe.Chat for 2 people'), 'the owner and lee');
+            const leePage = await t.get(`/plan/p/${id}`, { as: lee });
+            assert.ok(leePage.text.includes(`href="https://openvibe.chat/r/${slug}"`), 'a join-link member gets the room');
+            for (const who of [bo, cy]) {
+                const other = await t.get(`/plan/p/${id}`, { as: who });
+                assert.strictEqual(other.status, 200);
+                assert.ok(!other.text.includes('openvibe.chat/r/'), 'no link to a room they are not in');
+                assert.ok(other.text.includes('people who joined with the household link'));
+            }
 
-            // Somebody given Can edit after the room was made is added when the owner opens the page again.
-            await setShare(id, { members: [{ name: 'bo', role: 'editor' }, { name: 'cy', role: 'viewer' }, { name: 'di', role: 'editor' }] });
+            // Later: di is given Can edit and bo is taken down to Can view. The owner's next page view syncs the room
+            // (the sync is awaited through the module, no timers): it posts only the join-link members.
+            await setShare(id, { members: [{ name: 'bo', role: 'viewer' }, { name: 'cy', role: 'viewer' }, { name: 'di', role: 'editor' }] });
             householdChat._reset();
-            await t.get(`/plan/p/${id}`, { as: kim });
-            for (let i = 0; i < 40 && !memberCalls(slug).includes(di.subject); i++) await new Promise((r) => setTimeout(r, 50));
-            assert.ok(memberCalls(slug).includes(di.subject), 'a later Can edit person is added to the room');
-            assert.ok(!memberCalls(slug).includes(cy.subject));
+            const real = householdChat.syncMembers;
+            let ran = null;
+            householdChat.syncMembers = (...args) => { ran = real(...args); return ran; };
+            try { await t.get(`/plan/p/${id}`, { as: kim }); } finally { householdChat.syncMembers = real; }
+            assert.ok(ran, 'the owner\'s page view synced the room');
+            await ran;
+            assert.deepStrictEqual(memberCalls(slug), [lee.subject, lee.subject], 'the sync posts lee again and nobody else');
+            assert.ok(!memberCalls(slug).includes(bo.subject) && !memberCalls(slug).includes(di.subject), 'no Share-sheet person was ever in the room');
         });
 
         await check('a join-link member who also has Can edit leaves the link membership and is shown the plan they still have', async () => {
@@ -118,6 +125,16 @@ function startChat() {
             const page = await t.get(`/plan/p/${id}`, { as: di });
             assert.strictEqual(page.status, 200);
             assert.ok(page.text.includes('ask the plan’s owner to remove you'));
+
+            // A join-link member whose Share-sheet grant is only Can view still reads the plan after leaving, but their
+            // page has no #leave note: they go to their plans.
+            await joinByLink(id, cy);
+            const cyLeft = await t.get(`/plan/p/${id}/leave`, { as: cy, method: 'POST', form: {}, headers: SAME });
+            assert.strictEqual(cyLeft.status, 303);
+            assert.strictEqual(cyLeft.headers.get('location'), '/plan/saved', 'not a #leave the reader’s page does not have');
+            const cyPage = await t.get(`/plan/p/${id}`, { as: cy });
+            assert.strictEqual(cyPage.status, 200, 'their Can view grant stays');
+            assert.ok(!cyPage.text.includes(`action="/plan/p/${id}/leave"`) && !cyPage.text.includes('id="leave"'));
 
             const gone = await t.get(`/plan/p/${id}/leave`, { as: lee, method: 'POST', form: {}, headers: SAME });
             assert.strictEqual(gone.headers.get('location'), '/plan/saved');
@@ -133,19 +150,6 @@ function startChat() {
             assert.deepStrictEqual(memberCalls(`household-${old.slice(-10).toLowerCase()}`), [lee.subject]);
         });
 
-        await check('a share list that cannot be read stops the chat from starting', async () => {
-            const other = await newPlan('Another week');
-            await setShare(other, { audience: 'people', members: [{ name: 'bo', role: 'editor' }] });
-            const real = t.ctx.sharing.editorsOf;
-            t.ctx.sharing.editorsOf = async () => { throw new Error('the share store is down'); };
-            try {
-                const before = chat.calls.length;
-                const r = await t.get(`/plan/p/${other}/chat`, { as: kim, method: 'POST', form: {}, headers: SAME });
-                assert.strictEqual(r.status, 502);
-                assert.ok(r.text.includes('could not read who this plan is shared with'));
-                assert.strictEqual(chat.calls.length, before, 'no room without its people');
-            } finally { t.ctx.sharing.editorsOf = real; }
-        });
     } finally { await t.close(); await chat.close(); }
     done();
 })().catch((e) => { console.error(e); process.exit(1); });

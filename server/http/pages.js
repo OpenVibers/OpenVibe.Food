@@ -471,18 +471,12 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
     /** The household's room on OpenVibe.Chat, with Pantry, an AI member that knows the plan and the cupboards shared with it. */
     const chatDeps = (req) => ({ config, token: req.viewer && req.viewer.token, log: ctx.log || console });
     /**
-     * Everyone the household chat is for besides the owner, once each: the join-link members and the people the Share
-     * sheet gave Can edit. It throws when the share list cannot be read, so a failed read never means "nobody".
+     * The room is for the owner and the join-link members only. A Share-sheet grant is not added: it can be downgraded,
+     * revoked or run out with no request to Food, and nothing would take that person out of the room again.
      */
-    async function chatPeople(row, members) {
-        const editors = ctx.sharing ? await ctx.sharing.editorsOf(row.owner, row.id) : [];
-        const seen = new Set([row.owner, ...members.map((m) => m.member)]);
-        const added = editors.filter((e) => !seen.has(e.member) && seen.add(e.member));
-        return [...members, ...added];
-    }
-    function chatSection(row, role, members) {
-        if (role === 'viewer') {
-            return html`<h2 id="chat">The household chat</h2><p class="muted small">The household chat is for the plan's owner and the people who can edit it.</p>`;
+    function chatSection(row, role, members, joined) {
+        if (role !== 'owner' && !joined) {
+            return html`<h2 id="chat">The household chat</h2><p class="muted small">The household chat is for the plan's owner and the people who joined with the household link.</p>`;
         }
         const intro = html`<p class="muted small">Pantry, the chat's AI member, knows this plan, what is still to buy, the shared pantry and the cupboards people chose to share: write <code>@pantry</code> to ask it what to cook.</p>`;
         if (row.chat_room) {
@@ -515,11 +509,7 @@ ${table(['Name', 'For', 'Cost', 'Joined'], shared.map((row) => cells(row, row.jo
         // The people the Share sheet added (Specific people). The household list is the same idea: everyone who can
         // see this plan. Their names come from Network's projections; if it cannot answer, the subject's tail does.
         const sharedPeople = ctx.sharing && role === 'owner' ? await ctx.sharing.membersOf(ownerOf(req), row.id).catch(() => []) : [];
-        // The chat's people: join-link members and Can edit people. If the share list cannot be read, the count falls
-        // back to the join-link members and no sync runs, so a failed read never stands for "nobody".
-        const inChat = role === 'owner' || role === 'member';
-        const chatMembers = inChat ? await chatPeople(row, members).catch(() => null) : null;
-        if (role === 'owner' && row.chat_room && chatMembers) householdChat.syncMembers(chatDeps(req), row, chatMembers).catch(() => {});
+        if (role === 'owner' && row.chat_room) householdChat.syncMembers(chatDeps(req), row, members).catch(() => {});
         const ticked = new Map(ticks.map((t) => [t.item, t]));
         const got_ = plan.shopping_list.filter((i) => ticked.has(i.slug)).length;
         const me = signedIn(req) ? ownerOf(req) : null;
@@ -584,7 +574,7 @@ ${showHousehold ? html`<ul class="household">
 ${members.map((m) => html`<li>${m.member === me ? 'You' : (m.name || 'Someone')} <span class="muted small">joined ${time(m.joined_at)}</span>${role === 'owner' ? btn('remove', 'Remove', { fields: { member: m.member } }) : ''}</li>`)}
 ${sharedPeople.map((m) => html`<li>${m.subject && m.subject.id === String(me).replace(/^user:/, '') ? 'You' : (m.display_name || m.username || 'Someone')} <span class="muted small">${m.role === 'editor' ? 'can edit' : 'can view'}${m.expires_at ? ` until ${String(m.expires_at).slice(0, 10)}` : ''}</span></li>`)}
 </ul>` : html`<p class="muted small">${people} ${people === 1 ? 'person' : 'people'} can open this plan. Its list of people is for them.</p>`}
-${chatSection(row, role, chatMembers || members)}
+${chatSection(row, role, members, Boolean(got.joined))}
 ${cupboardChoice}
 ${sharedSpace}
 ${role === 'owner' ? html`<h2 id="plan-together">The household link</h2>
@@ -634,9 +624,10 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             if (role === 'member' && !got.joined) return res.status(409).type('text/plain').send('You were added with the Share button. To leave, ask the plan’s owner to remove you.');
             if (!got.joined) return res.redirect(303, '/plan/saved');
             await store.removeMember(s, row.id, ownerOf(req));
-            // Someone who also holds a Share-sheet grant still has the plan: show it to them, not a list without it.
+            // Someone who still has Can edit through the Share sheet is shown the plan and its #leave note; a Can view
+            // reader's page has no such note, so they go to their plans like everyone else.
             const still = await store.planForViewer(s, ownerOf(req), row.id, { sharing: ctx.sharing });
-            return res.redirect(303, still ? `/plan/p/${row.id}#leave` : '/plan/saved');
+            return res.redirect(303, still && still.role === 'member' ? `/plan/p/${row.id}#leave` : '/plan/saved');
         }
         case 'cupboard': {
             // A yes is written only while this person is still the owner or a member (store checks it in the write);
@@ -699,12 +690,7 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
         }
         if (req.params.action === 'chat') {
             if (row.chat_room) return res.redirect(303, `/plan/p/${row.id}#chat`);
-            let people;
-            try { people = await chatPeople(row, await store.listMembers(s, row.id)); } catch (err) {
-                (ctx.log || console).warn(`[Food] household chat for ${row.id}: the share list could not be read:`, err.message);
-                return planPage(req, res, got, { problem: 'OpenVibe.Food could not read who this plan is shared with just now. Try again in a minute.', status: 502 });
-            }
-            const out = await householdChat.openRoom(chatDeps(req), s, row, people);
+            const out = await householdChat.openRoom(chatDeps(req), s, row, await store.listMembers(s, row.id));
             if (!out.ok) return planPage(req, res, got, { problem: out.detail, status: 502 });
             return res.redirect(303, `/plan/p/${row.id}#chat`);
         }

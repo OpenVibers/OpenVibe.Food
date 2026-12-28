@@ -193,22 +193,6 @@ function createSharing({ db, config, fetchImpl = globalThis.fetch, log = console
                 return (state && state.members) || [];
             } catch { return []; }
         },
-        /**
-         * The people the Share sheet gave Can edit while the plan is Specific people, as Food names them
-         * ('user:usr_…'), read as its owner: the household chat is for them too. Unlike membersOf it throws when the
-         * share cannot be read, so a failed read is never taken for "nobody". A plan from before sharing has no share
-         * row and so nobody with Can edit.
-         */
-        editorsOf: async (owner, id) => {
-            const row = await db.maybe('SELECT audience FROM shares WHERE service = $1 AND kind = $2 AND resource_id = $3',
-                [SERVICE, KIND, String(id)]);
-            if (!row || row.audience !== 'people') return [];
-            const state = await shares.get(shareViewer(owner), refOf(id));
-            if (!state || state.audience !== 'people') return [];
-            return (state.members || [])
-                .filter((m) => m.role === 'editor' && m.subject && m.subject.type === 'user')
-                .map((m) => ({ member: `user:${m.subject.id}`, name: m.display_name || m.username || null }));
-        },
         describe: async (ref) => {
             if (ref.service !== SERVICE || ref.kind !== KIND) return {};
             const row = await db.maybe('SELECT id, title FROM food_plans WHERE id = $1', [String(ref.id)]);
