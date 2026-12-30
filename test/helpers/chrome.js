@@ -5,8 +5,6 @@
  * start one that reaches nothing but this machine, wait for a page to show something, and set a cookie.
  */
 const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const h = require('openvibe-shared/browser-harness');
 
 const say = (s) => fs.writeSync(1, s + '\n'); // test/helpers/boot captures console.log
@@ -20,13 +18,13 @@ function needChrome(name) {
     process.exit(0);
 }
 
-/** Headless Chrome in a temporary profile; every host but this machine fails to resolve. close() removes the profile. */
+/**
+ * Headless Chrome in a temporary profile; every host but this machine fails to resolve. The harness makes the profile
+ * (ov-harness-* in the temp folder) and removes it on close(), on a start that fails and when this process is killed;
+ * a folder of our own around it would be left behind in the last two cases.
+ */
 async function start() {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'food-chrome-'));
-    const b = await h.launch({ tmpDir, args: ['--no-proxy-server', '--disable-dev-shm-usage', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] });
-    const close = b.close;
-    b.close = async () => { await close(); fs.rmSync(tmpDir, { recursive: true, force: true }); };
-    return b;
+    return h.launch({ args: ['--no-proxy-server', '--disable-dev-shm-usage', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost'] });
 }
 
 /** Waits for the expression to be truthy in the page and answers its value. */
