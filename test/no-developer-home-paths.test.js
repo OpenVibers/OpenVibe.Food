@@ -2,8 +2,8 @@
 // Portability guard: no test may LOAD or START something from one person's home folder (a library required from a
 // developer's checkout, a browser started from it, a file read from it, an environment variable whose default is
 // there). Such a test passes on that one machine and skips, or checks nothing, everywhere else (CI included). A home
-// path that is only text (a fixture folder, a sample cwd, a page that must not show one) is fine. Source only: nothing
-// found here is executed.
+// path that is only text (a fixture folder, a sample cwd, a page that must not show one, a load written in a comment or
+// shown inside a string) is fine. Source only: nothing found here is executed.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,8 +19,97 @@ const ENV_DEFAULT = '\\bprocess\\.env(?:\\.\\w+|\\[[^\\]]+\\])\\s*(?:\\|\\||\\?\
 // Before the path in a first argument: an environment variable it defaults, or path.join/resolve( it starts.
 const FIRST = '\\s*(?:' + ENV_DEFAULT + ')?(?:path\\.(?:join|resolve)\\(\\s*)?';
 
+// After one of these words a `/` starts a regular expression, not a division.
+const BEFORE_REGEX = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+const HOME_START = new RegExp('^/(?:' + ROOTS.join('|') + ')/');
+
+/**
+ * The source with only its code left: every comment is blanked, and so is the inside of every string, template and
+ * regular-expression literal, except that a literal starting in a home folder keeps that start (so HOME still finds it
+ * as an argument). A load written in a comment or shown inside a literal (documentation, a displayed example) is
+ * therefore text, not a load. Same length, newlines kept, so a match's index is its index in the source.
+ */
+function codeOnly(source) {
+    const n = source.length;
+    const blank = (s) => s.replace(/[^\n]/g, ' ');
+    const inside = (body, first) => {
+        const start = first ? HOME_START.exec(body) : null;
+        return start ? start[0] + blank(body.slice(start[0].length)) : blank(body);
+    };
+    let out = '';
+    // Code from i to the end, or (inner) to the `}` that closes a template's ${; answers where it stopped.
+    function code(i, inner) {
+        let depth = 0;
+        let tok = ''; // the last token: an identifier or keyword, one punctuation character, or 'lit'
+        let inWord = false;
+        while (i < n) {
+            const c = source[i];
+            const d = source[i + 1];
+            if (inner && c === '}' && depth === 0) return i;
+            if ((c === '/' && d === '/') || (i === 0 && c === '#' && d === '!')) {
+                const end = source.indexOf('\n', i);
+                const j = end < 0 ? n : end;
+                out += blank(source.slice(i, j)); i = j; continue;
+            }
+            if (c === '/' && d === '*') {
+                const end = source.indexOf('*/', i + 2);
+                const j = end < 0 ? n : end + 2;
+                out += blank(source.slice(i, j)); i = j; continue;
+            }
+            if (c === '\'' || c === '"') {
+                let j = i + 1;
+                while (j < n && source[j] !== c && source[j] !== '\n') j += source[j] === '\\' ? 2 : 1;
+                j = Math.min(j, n);
+                const closed = source[j] === c;
+                out += c + inside(source.slice(i + 1, j), true) + (closed ? c : '');
+                i = closed ? j + 1 : j; tok = 'lit'; inWord = false; continue;
+            }
+            if (c === '`') { out += c; i = template(i + 1); tok = 'lit'; inWord = false; continue; }
+            if (c === '/' && (tok === '' || /^[(,=:[!&|?{};+\-*%<>~^]$/.test(tok) || BEFORE_REGEX.has(tok))) {
+                let j = i + 1;
+                let inClass = false;
+                while (j < n && source[j] !== '\n' && (inClass || source[j] !== '/')) {
+                    if (source[j] === '\\') j++;
+                    else if (source[j] === '[') inClass = true;
+                    else if (source[j] === ']') inClass = false;
+                    j++;
+                }
+                if (j < n && source[j] === '/') { // a literal ends on its own line; no end there means a division
+                    out += '/' + blank(source.slice(i + 1, j)) + '/'; i = j + 1; tok = 'lit'; inWord = false; continue;
+                }
+            }
+            if (c === '{') depth++;
+            else if (c === '}') depth--;
+            out += c; i++;
+            if (/[\w$]/.test(c)) { tok = inWord ? tok + c : c; inWord = true; } else { inWord = false; if (!/\s/.test(c)) tok = c; }
+        }
+        return i;
+    }
+    // A template literal from just after its opening backtick; its ${…} parts are code.
+    function template(i) {
+        let first = true;
+        let j = i;
+        while (j < n) {
+            if (source[j] === '\\') { j += 2; continue; }
+            if (source[j] === '`') { out += inside(source.slice(i, j), first) + '`'; return j + 1; }
+            if (source[j] === '$' && source[j + 1] === '{') {
+                out += inside(source.slice(i, j), first) + '${';
+                j = code(j + 2, true);
+                if (j < n) { out += '}'; j++; }
+                i = j; first = false; continue;
+            }
+            j++;
+        }
+        out += inside(source.slice(i, n), first);
+        return n;
+    }
+    code(0, false);
+    return out;
+}
+
 /** Every line of a source that loads or starts something from a home folder, as [line, what], one entry a line. */
-function homeLoads(source) {
+function homeLoads(text) {
+    const source = codeOnly(text);
     const found = new Map();
     const at = (index, what) => { const line = source.slice(0, index).split('\n').length; if (!found.has(line)) found.set(line, what); };
     const scan = (re, what) => { for (const m of source.matchAll(re)) at(m.index, what); };
@@ -64,7 +153,26 @@ const textOnly = [
     `const cwd = '${home('home')}'; execFileSync(process.execPath, [file, '--cwd', cwd], { cwd: tmp });`,
     `execFileSync(process.execPath, [file, '--cwd', '${home('home')}']);`,
     `/^(.*)$/.exec('${home('home')}');`,
+    // Documentation: a load written in a comment.
+    `// Load it as require('${home('home')}') on your own machine.`,
+    `/** For example: const lib = require('${home('Users')}'); */`,
+    `#!/usr/bin/env node require('${home('home')}')`,
+    // A displayed example: a load shown inside a string, a template, a regular expression.
+    `const help = "Example: const lib = require('${home('home')}');";`,
+    `res.send(\`<pre>import lib from '${home('home')}';</pre>\`);`,
+    `const doc = \`Try it: node -e "require('${home('home')}')"\`;`,
+    // A portable load is no finding either.
+    `const h = require('openvibe-shared/browser-harness'); // never require('${home('home')}')`,
 ];
+// A real load beside text that only shows one is still found, once, on its own line.
+assert.deepEqual(homeLoads(`// require('${home('home')}') is how it was\nconst lib = require('${home('home')}');`), [[2, 'loaded or started']], 'a load after a comment showing one');
+assert.deepEqual(homeLoads(`const help = "require('${home('home')}')"; const lib = require('${home('Users')}');`), [[1, 'loaded or started']], 'a load beside an example string');
+assert.deepEqual(homeLoads(`const lib = require(\`${home('home')}/\${name}\`);`), [[1, 'loaded or started']], 'a template literal is still a path');
+assert.deepEqual(homeLoads(`const t = \`\${require('${home('home')}')}\`;`), [[1, 'loaded or started']], 'code inside a template is code');
+assert.deepEqual(homeLoads(`const half = a / 2; const lib = require('${home('home')}'); const b = c / d;`), [[1, 'loaded or started']], 'a division is not a regular expression');
+assert.deepEqual(homeLoads(`const s = '//'; const lib = require('${home('home')}');`), [[1, 'loaded or started']], 'a // inside a string is no comment');
+assert.deepEqual(homeLoads(`const q = /['"\\x60]/; const lib = require('${home('home')}');`), [[1, 'loaded or started']], 'quotes in a regular expression open no string');
+assert.deepEqual(homeLoads(`const lib = require('openvibe-shared/browser-harness');`), [], 'a portable load');
 for (const line of caught) assert.equal(homeLoads(line).length, 1, 'caught: ' + line);
 for (const line of textOnly) assert.deepEqual(homeLoads(line), [], 'only text: ' + line);
 assert.deepEqual(homeLoads(`const x = 1;\nconst lib = require(\n    '${home('home')}',\n);`).map(([n]) => n), [2], 'a call over lines is found on its first line');
