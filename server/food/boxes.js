@@ -19,7 +19,8 @@
  *   get(slug)                             → one box or null
  *   cost(box, { people, meals, weeks })   → what the stated price per serving or meal comes to, or null when the box
  *                                           has no stated per-serving price (or the plan size is not one it states)
- *   toWire(box)                           → the API's shape (`food.box@1`-like: every fact with its source)
+ *   toWire(box)                           → the API's shape (`food.box@1`-like: every fact with its source, and the
+ *                                           one views ref other sites count the box under)
  *
  * A box: { slug, name, kind, host, url, what, cadence[], people[], meals[], diets[], price, shipping, ships_to,
  *          cancel, notes[], sources[], checked }
@@ -28,6 +29,8 @@
  *   unreadable  why a price is not listed, when the service's own terms do not allow it to be read (the page says it
  *               in one line instead of "not checked yet"); null for every box whose facts were read
  */
+
+const views = require('../render/views');
 
 const CHECKED = '2026-10-28';
 
@@ -214,6 +217,9 @@ function toWire(b) {
         // Why a price is missing, when the service's own terms do not allow it to be read (null for every other box).
         unreadable: b.unreadable || null,
         sources: b.sources, checked: b.sources.length ? b.checked : null,
+        // The one views ref (server/render/views.js), the same one its rows and its page count under: a site showing this
+        // box from the API counts it with the rest. Food keeps no number of its own.
+        view_ref: views.boxRef(b),
         links: { page: `https://openvibe.food/boxes/${b.slug}`, coupons: `https://openvibe.coupons/?q=${encodeURIComponent(b.host)}`, reviews: `https://openvibe.reviews/search?q=${encodeURIComponent(b.name)}` },
     };
 }
