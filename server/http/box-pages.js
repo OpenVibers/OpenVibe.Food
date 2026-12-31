@@ -14,7 +14,8 @@
 const kit = require('openvibe-shared/kit');
 const cache = require('openvibe-shared/cache-policy');
 const boxes = require('../food/boxes');
-const { html, raw } = require('../render/html');
+const { html, raw, esc } = require('../render/html');
+const views = require('../render/views');
 
 const k = (markup) => raw(String(markup));
 const $ = (n) => `$${Number(n).toFixed(2)}`;
@@ -30,6 +31,13 @@ function factsLine(b) {
     const parts = [boxes.priceLine(b.price), b.people.length ? `${span(b.people)} people` : null, b.meals.length ? `${span(b.meals)} meals a week` : null,
         b.shipping && b.shipping.amount === 0 ? 'free shipping' : null].filter(Boolean);
     return parts.length ? parts.join(' · ') : b.what;
+}
+
+/** A box as a row of a list (the directory and a box's "More …"): its views ref on the row and its count after its facts. */
+function boxRow(b, extra = {}) {
+    const ref = views.boxRef(b);
+    return kit.row({ href: `/boxes/${b.slug}`, mark: kit.mark({ name: b.name, square: true }), title: b.name, ...extra,
+        subHtml: `${esc(factsLine(b))}${views.cardCount(ref)}`, attrs: ref ? { 'data-ov-view': ref } : null });
 }
 
 function mountBoxPages(r, { page, signedIn, PUBLIC_CACHE, boxLinks }) {
@@ -48,8 +56,7 @@ function mountBoxPages(r, { page, signedIn, PUBLIC_CACHE, boxLinks }) {
         const kindParam = tab === 'all' ? '' : `kind=${tab}`;
         const dietHref = (d) => `/boxes?${[kindParam, d ? `diet=${d}` : ''].filter(Boolean).join('&')}`;
         const chips = diets.length ? html`<nav class="bx-diets" aria-label="Diets"><a href="${dietHref(null)}"${diet ? '' : raw(' aria-current="page"')}>Any diet</a>${diets.map((d) => html`<a href="${dietHref(d)}"${d === diet ? raw(' aria-current="page"') : ''}>${boxes.DIETS[d]}</a>`)}</nav>` : '';
-        const row = (b) => kit.row({ href: `/boxes/${b.slug}`, mark: kit.mark({ name: b.name, square: true }), title: b.name,
-            badge: tab === 'all' ? kit.badge(boxes.KIND[b.kind].short) : '', sub: factsLine(b) });
+        const row = (b) => boxRow(b, { badge: tab === 'all' ? kit.badge(boxes.KIND[b.kind].short) : '' });
         page(req, res, {
             title: tab === 'all' ? 'Food boxes, compared' : `${boxes.KIND[tab].name}, compared`,
             description: 'Every meal kit, ready-meal service and food box (produce, meat and fish, snacks, coffee, baby food, dog food) side by side: prices as their own pages state them, plan sizes, diets, shipping and how to cancel, with codes and reviews.',
@@ -105,7 +112,8 @@ ${picked.length ? html`<div class="bx-compare" role="region" aria-label="The box
         const meals = b.meals.length ? (b.meals.includes(Number(req.query.meals)) ? Number(req.query.meals) : b.meals[0]) : Math.min(21, Math.max(1, Number(req.query.meals) || 3));
         const c = boxes.cost(b, { people, meals });
         const links = boxLinks ? await boxLinks.forBox(b) : { coupons: null, reviews: null };
-        const head = kit.head({ title: b.name, subHtml: String(html`${kind.name} · <a href="${b.url}" rel="noopener nofollow">${b.host}</a>`), back: { href: `/boxes?kind=${b.kind}`, label: kind.name },
+        const ref = views.boxRef(b);   // the page counts an open (data-ov-view-open on <main>) and shows its count in the header
+        const head = kit.head({ title: b.name, subHtml: String(html`${kind.name} · <a href="${b.url}" rel="noopener nofollow">${b.host}</a>${views.pageCount(ref)}`), back: { href: `/boxes?kind=${b.kind}`, label: kind.name },
             actions: [kit.iconButton({ href: watchHref(b), icon: 'bell', label: `Watch ${b.name}'s prices on OpenVibe.Watch` }), kit.iconButton({ href: b.url, icon: 'open', label: `${b.name}'s site`, attrs: { rel: 'noopener nofollow' } })] });
         // A fact nobody read says so; a fact the service's own terms do not allow us to read says that instead.
         const fact = (label, value, unreadable) => html`<div class="ovk-set-row bx-fact"><span class="ovk-set-text">${label}</span><span class="bx-val">${value || (unreadable ? html`<span class="muted">Not read</span>` : html`<span class="muted">Not checked yet</span>`)}</span></div>`;
@@ -128,6 +136,7 @@ ${c ? html`<p class="bx-cost"><strong>${range(c.total) || range(c.food)}</strong
             title: `${b.name}: ${kind.name.toLowerCase()} compared`,
             description: `${b.name}: ${b.what} ${b.price ? `${b.price.text}. ` : (b.unreadable ? 'No price is listed: it cannot be read under the service\'s terms. ' : '')}Plan sizes, shipping, diets and how to cancel, from its own pages, with codes and reviews.`.slice(0, 300),
             index: !req.query.people && !req.query.meals, cache: signedIn(req) ? null : cache.htmlHeaders({ maxAge: 300 }), crumbs: [], styles: ['kit.css'], localStyles: ['css/boxes.css'],
+            viewOpen: ref,
             body: html`${k(head)}
 <p class="bx-what">${b.what}</p>
 ${b.price ? html`<p class="bx-price"><strong>${boxes.priceLine(b.price)}</strong>${b.shipping && b.shipping.amount === 0 ? ' · free shipping' : ''}</p>` : ''}
@@ -147,7 +156,7 @@ ${calc}
 <section class="ovk-section" aria-labelledby="bx-more-h"><h2 id="bx-more-h">Across OpenVibe</h2>${codes}${score}
 <a class="ovk-set-row bx-link" href="${watchHref(b)}"><span class="ovk-set-text">Watch its prices<small>OpenVibe.Watch tells you when ${b.host}'s page changes</small></span>${k(kit.icon('chevron'))}</a>
 <a class="ovk-set-row bx-link" href="/boxes/compare?b=${[b, ...others.slice(0, 1)].map((x) => x.slug).join(',')}"><span class="ovk-set-text">Compare it<small>Side by side with ${others[0] ? others[0].name : 'others'}</small></span>${k(kit.icon('chevron'))}</a></section>
-${others.length ? k(kit.list(others.map((x) => kit.row({ href: `/boxes/${x.slug}`, mark: kit.mark({ name: x.name, square: true }), title: x.name, sub: factsLine(x) })), { title: `More ${kind.name.toLowerCase()}`, more: { href: `/boxes?kind=${b.kind}`, label: 'All' } })) : ''}`,
+${others.length ? k(kit.list(others.map((x) => boxRow(x)), { title: `More ${kind.name.toLowerCase()}`, more: { href: `/boxes?kind=${b.kind}`, label: 'All' } })) : ''}`,
         });
     });
 }
