@@ -13,6 +13,7 @@ const showcase = require('openvibe-shared/showcase');
 const glyphs = require('openvibe-shared/glyphs');
 const seo = require('openvibe-shared/seo');
 const { html, raw, notice, badge } = require('../render/html');
+const views = require('../render/views');
 const { CLASSES, CLASS_TEXT, NOTE, FDA_REPORTS } = require('../food/recalls');
 const seoPages = require('../seo-pages');
 
@@ -26,9 +27,12 @@ const date = (d) => (d ? new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', 
 const classBadge = (c) => (c ? badge(c, CLASS_BADGE[c] || '') : '');
 const noteBlock = () => html`<p class="muted small recall-note">${NOTE} <a href="${FDA_REPORTS}" rel="noopener">The FDA's enforcement reports</a> are the record.</p>`;
 
-/** One recall as a list item (the list page and the home page). */
+/** One recall as a list item (the list page and the home page). Its one views ref and the count place sit in the
+ *  head line, before the date, so the number is read on the first row and the date is what wraps on a phone
+ *  (server/render/views.js). */
 function recallCard(x, { reason = true } = {}) {
-    return html`<li class="recall"><p class="recall-head">${classBadge(x.classification)} ${x.status ? badge(x.status) : ''} <span class="muted small">Reported ${date(x.reported_on)}</span></p>
+    const ref = views.recallRef(x);
+    return html`<li class="recall"${views.cardAttr(ref)}><p class="recall-head">${classBadge(x.classification)} ${x.status ? badge(x.status) : ''}${views.cardCount(ref)} <span class="muted small">Reported ${date(x.reported_on)}</span></p>
 <h2 class="recall-product"><a href="/recalls/${x.recall_number}">${short(x.product, 180)}</a></h2>
 <p class="small">${x.firm ? html`<b>${x.firm}</b>` : ''}${x.state ? html` · ${x.state}` : ''}${x.distribution ? html` · sold in ${short(x.distribution, 120)}` : ''}</p>
 ${reason && x.reason ? html`<p class="small muted">${short(x.reason, 220)}</p>` : ''}</li>`;
@@ -90,15 +94,17 @@ ${noteBlock()}`,
             ['Recall started', date(x.initiated_on)],
             ['Reported', date(x.reported_on)],
         ];
+        const ref = views.recallRef(x);
         page(req, res, {
             title: seoPages.recallTitle(x), index: recalls.complete(x), cache: signedIn(req) ? null : publicCache,
+            viewOpen: ref,   // this page is the recall opened; its count stands in the header (server/render/views.js)
             answer: seoPages.recallAnswer(x),
             description: short(`${x.firm ? `${x.firm}: ` : ''}${x.reason || x.product}`, 160),
             crumbs: [{ label: 'Food recalls', href: '/recalls' }, { label: x.recall_number }],
             jsonLd: [seo.jsonLd.breadcrumbs([{ name: 'Food recalls', url: `${site}/recalls` }, { name: x.recall_number, url: `${site}/recalls/${x.recall_number}` }])],
             styles: [showcase.STYLESHEET], localStyles: ['css/recalls.css'],
             body: html`<h1 class="recall-title">${short(x.product, 200)}</h1>
-<p class="recall-head">${classBadge(x.classification)} ${x.status ? badge(x.status) : ''}</p>
+<p class="recall-head">${classBadge(x.classification)} ${x.status ? badge(x.status) : ''}${views.pageCount(ref)}</p>
 ${x.product.length > 200 ? html`<p>${x.product}</p>` : ''}
 ${x.reason ? html`<h2>Why it was recalled</h2><p>${x.reason}</p>` : ''}
 <h2>The details</h2>
