@@ -1,11 +1,14 @@
 'use strict';
 /**
- * Views on recipes, places and recalls (the owner, 12-25: "add the views feature to everything else … so we can see how many
- * engagement"). The one view system there is: openvibe-shared/ov-views.js counts in OpenVibe.Media's view store; Food
- * keeps no counter of its own. The navbar loads ov-views.js on any page that has one of these marks.
+ * Views on recipes, places, food boxes, foods and recalls (the owner, 12-25: "add the views feature to everything else
+ * … so we can see how many engagement"). The one view system there is: openvibe-shared/ov-views.js counts in
+ * OpenVibe.Media's view store; Food keeps no counter of its own. The navbar loads ov-views.js on any page that has one
+ * of these marks.
  *
  *   recipeRef(x)   'food:recipe:<id>' for a published library recipe, null for a hidden one (not public: not counted, says nothing)
  *   placeRef(p)    'food:place:osm-<type>-<id>' for an OpenStreetMap place
+ *   boxRef(b)      'food:box:<slug>' for a food box (server/food/boxes.js): its slug is its id, fixed in the code
+ *   foodRef(f)     'food:food:<slug>' for a food in the food list (server/food/foods.js): its slug is its id, fixed in the code
  *   recallRef(x)   'food:recall:<number>' for an FDA recall report, null for anything that is not one of its numbers
  *                  (the number's own shape, server/food/recalls.js: a ref is only ever built from a number Food keeps)
  *   cardAttr(ref)  data-ov-view="…" for a card's own element (an impression: half on screen for a second, once a page)
@@ -27,9 +30,11 @@ const { NUMBER_RE } = require('../food/recalls');
 
 const recipeRef = (x) => (x && x.id && x.status === 'published' ? `food:recipe:${x.id}` : null);
 const placeRef = (p) => (p && /^osm-(?:node|way|relation)-\d+$/.test(String(p.id || '')) ? `food:place:${p.id}` : null);
+const boxRef = (b) => (b && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(b.slug || '')) ? `food:box:${b.slug}` : null);
+const foodRef = (f) => (f && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(f.slug || '')) ? `food:food:${f.slug}` : null);
 const recallRef = (x) => (x && NUMBER_RE.test(String(x.recall_number || '')) ? `food:recall:${x.recall_number}` : null);
 const cardAttr = (ref) => raw(ref ? ` data-ov-view="${esc(ref)}"` : '');
 const cardCount = (ref) => raw(ref ? '<span class="food-views" data-ov-view-count></span>' : '');
 const pageCount = (ref) => raw(ref ? `<span class="food-views" data-ov-view-count="${esc(ref)}"></span>` : '');
 
-module.exports = { recipeRef, placeRef, recallRef, cardAttr, cardCount, pageCount };
+module.exports = { recipeRef, placeRef, boxRef, foodRef, recallRef, cardAttr, cardCount, pageCount };

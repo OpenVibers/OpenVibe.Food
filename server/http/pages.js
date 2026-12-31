@@ -117,7 +117,7 @@ ${watchable ? html`<p class="muted small">Watch for changes opens OpenVibe.Watch
     const byKcal = foods.FOODS.filter((f) => f.kcal_per_dollar).sort((a, b) => b.kcal_per_dollar - a.kcal_per_dollar).slice(0, 8);
     const byProtein = foods.FOODS.filter((f) => proteinPerDollar(f)).sort((a, b) => proteinPerDollar(b) - proteinPerDollar(a)).slice(0, 8);
     const shortName = (f) => f.name.replace(/\s*\([^)]*\)\s*$/, '');
-    const foodCard = (f, main, label) => html`<li><a href="/foods/${f.slug}"><b>${shortName(f)}</b><span class="hc-main"><strong>${main}</strong> ${label}</span><span class="hc-sub">${money(f.price)} at ${f.cheapest_store_name}, typical</span></a></li>`;
+    const foodCard = (f, main, label) => html`<li${views.cardAttr(views.foodRef(f))}><a href="/foods/${f.slug}"><b>${shortName(f)}</b><span class="hc-main"><strong>${main}</strong> ${label}</span><span class="hc-sub">${money(f.price)} at ${f.cheapest_store_name}, typical</span></a></li>`;
     r.get('/', async (req, res) => {
         let lib = { total: 0, cheap: [] };
         if (ctx.library) {
@@ -749,7 +749,9 @@ ${link ? html`<div class="notice ok" role="status"><p><b>Your share link.</b> An
             return html`<section class="food-group"><h2 id="g-${id}">${def.name}</h2>
 <p class="muted small">At least ${def.dailyMin} g a person a day. ${def.examples}.</p>
 ${table(['Food', 'Serving', 'kcal', 'Protein', 'Typical price'], items.map((f) => [
-                html`<a href="/foods/${f.slug}">${f.name}</a>`,
+                // The mark sits on the row's own link: openvibe-sdk/html's table writes no attributes on a <tr>, and this is the
+                // element that names the food in its row.
+                html`<a href="/foods/${f.slug}"${views.cardAttr(views.foodRef(f))}>${f.name}</a>`,
                 f.serving_size,
                 `${f.nutrition.kcal}`,
                 `${f.nutrition.protein_g} g`,
@@ -781,12 +783,14 @@ ${list.length ? sections : notice('Nothing matched. Try a shorter word.', 'warn'
             title: 'No such food', crumbs: [{ label: 'Food list', href: '/foods' }, { label: 'Not found' }],
             body: html`<h1>No such food</h1><p>Nothing in the list is called “${String(req.params.slug).slice(0, 64)}”. <a href="/foods">See the whole list</a>.</p>`,
         }, 404);
+        const ref = views.foodRef(f);   // the page counts an open (data-ov-view-open on <main>) and shows its count in the header
         page(req, res, {
+            viewOpen: ref,
             title: f.name, index: true, cache: signedIn(req) ? null : PUBLIC_CACHE, styles: [showcase.STYLESHEET],
             description: `${f.name}: nutrition per serving and per 100 g, and the typical price band.`,
             crumbs: [{ label: 'Food list', href: '/foods' }, { label: f.name }],
             body: html`<h1>${f.name}</h1>
-<p class="muted">${f.group_name} · a serving is ${f.serving_size}${f.serving_grams ? html` (about ${f.serving_grams} g)` : ''} · ${f.servings} servings a pack.</p>
+<p class="muted">${f.group_name} · a serving is ${f.serving_size}${f.serving_grams ? html` (about ${f.serving_grams} g)` : ''} · ${f.servings} servings a pack. ${views.pageCount(ref)}</p>
 <h2>Nutrition</h2>
 ${f.per_100g ? '' : html`<p class="muted small">This item names no pack weight, so the values are a serving's only: no per-100 g figure rather than a guess. A pack is about ${f.package_kcal} kcal.</p>`}
 ${f.per_100g ? table(['', 'A serving', 'Per 100 g'], [
