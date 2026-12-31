@@ -165,4 +165,4 @@ function createRecalls({ config, s, fetchImpl = globalThis.fetch, log = console,
     };
 }
 
-module.exports = { createRecalls, rowOf, day, SOURCE_KEY, CLASSES, CLASS_TEXT, NOTE, FDA_REPORTS };
+module.exports = { createRecalls, rowOf, day, NUMBER_RE, SOURCE_KEY, CLASSES, CLASS_TEXT, NOTE, FDA_REPORTS };
