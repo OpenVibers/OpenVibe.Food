@@ -5,7 +5,7 @@
  *     <span data-ov-view-count> after its facts, for openvibe-shared/ov-views.js to fill;
  *   - a box's page says it is open with data-ov-view-open on <main>, shows the same ref's count in its header, and its
  *     "More …" rows carry their own refs (never the page's own: the page counts an open, not an impression of itself);
- *   - the compare page and an unknown box carry no mark.
+ *   - an unknown box carries no mark (the boxes side by side: test/box-compare-views.test.js).
  */
 const assert = require('assert');
 const { boot, check, done } = require('./helpers/boot');
@@ -49,10 +49,7 @@ const slugOf = (row) => (/<a href="\/boxes\/([a-z0-9-]+)"/.exec(row) || [])[1];
             }
         });
 
-        await check('the compare page and an unknown box carry no views mark', async () => {
-            const cmp = await t.get('/boxes/compare?b=everyplate,hellofresh');
-            assert.strictEqual(cmp.status, 200);
-            assert.ok(!cmp.text.includes('data-ov-view'), 'a comparison is not one box');
+        await check('an unknown box carries no views mark', async () => {
             const none = await t.get('/boxes/no-such-box');
             assert.strictEqual(none.status, 404);
             assert.ok(!none.text.includes('data-ov-view'));
