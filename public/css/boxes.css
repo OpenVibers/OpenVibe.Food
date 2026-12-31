@@ -29,6 +29,10 @@
 .bx-compare thead th { position: sticky; top: 0; background: var(--bg-card, #121826); font-size: 1rem; }
 .bx-compare tbody th { color: var(--text-muted, #93a0b4); font-weight: 600; min-width: 110px; position: sticky; left: 0; background: var(--bg-primary, #0b0f17); }
 .bx-x { margin-left: 6px; color: var(--text-muted, #93a0b4); text-decoration: none; }
+/* A box's count follows its name and its way out in the comparison; no fact stands before it here, so it drops the
+   meta line's dot (app.css .food-views). */
+.bx-compare thead th .food-views { margin-left: 4px; }
+.bx-compare thead th .food-views.ov-view-count::before { content: none; }
 
 /* The kinds of box wrap like the diets, every one in sight (UI note #128; Codex 12-09 at 390: 'Snack boxes' began at
    x741 in a rail that scrolled); and a box's short details wrap instead of ending in an ellipsis. */

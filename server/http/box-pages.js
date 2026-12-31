@@ -80,6 +80,9 @@ ${list.length ? k(kit.list(list.map(row))) : k(kit.empty({ icon: 'search', title
             const next = [...String(req.query.keep || '').split(',').filter(Boolean), String(req.query.add)].map((s) => boxes.get(s)).filter(Boolean).map((b) => b.slug);
             return res.redirect(303, `/boxes/compare?b=${[...new Set(next)].slice(-4).join(',')}`);
         }
+        // Each column head is that box's card here: its own views ref (an impression of a box seen side by side) and its
+        // count, as a directory row shows it (the page itself opens no box). The count follows the name and the way out,
+        // so those two stay on one line.
         const rows = [
             ['Kind', (b) => boxes.KIND[b.kind].name],
             ['Price, as stated', (b) => (b.price ? b.price.text : (b.unreadable ? 'Not read' : 'Not checked yet'))],
@@ -97,7 +100,7 @@ ${list.length ? k(kit.list(list.map(row))) : k(kit.empty({ icon: 'search', title
             index: false, cache: signedIn(req) ? null : PUBLIC_CACHE, crumbs: [], styles: ['kit.css'], localStyles: ['css/boxes.css'],
             body: html`${k(head)}
 ${add}
-${picked.length ? html`<div class="bx-compare" role="region" aria-label="The boxes side by side" tabindex="0"><table><thead><tr><th scope="col"><span class="ovk-sr">Fact</span></th>${picked.map((b) => html`<th scope="col"><a href="/boxes/${b.slug}">${b.name}</a> <a class="bx-x" href="/boxes/compare?b=${picked.filter((x) => x !== b).map((x) => x.slug).join(',')}" aria-label="Take ${b.name} out">×</a></th>`)}</tr></thead>
+${picked.length ? html`<div class="bx-compare" role="region" aria-label="The boxes side by side" tabindex="0"><table><thead><tr><th scope="col"><span class="ovk-sr">Fact</span></th>${picked.map((b) => { const ref = views.boxRef(b); return html`<th scope="col"${views.cardAttr(ref)}><a href="/boxes/${b.slug}">${b.name}</a> <a class="bx-x" href="/boxes/compare?b=${picked.filter((x) => x !== b).map((x) => x.slug).join(',')}" aria-label="Take ${b.name} out">×</a>${views.cardCount(ref)}</th>`; })}</tr></thead>
 <tbody>${rows.map(([label, f]) => html`<tr><th scope="row">${label}</th>${picked.map((b) => html`<td>${f(b)}</td>`)}</tr>`)}</tbody></table></div>
 <p class="muted small">As each service's own pages said on the day shown on its page. Prices change: open a box for its site and to watch it.</p>` : k(kit.empty({ icon: 'list', title: 'Nothing to compare yet', text: 'Add a box above, or start from the list.', action: { href: '/boxes', label: 'All boxes', kind: 'quiet' } }))}`,
         });
